@@ -34,8 +34,16 @@ export function upcomingEbbs(days: number, now = Date.now()): LoraEbb[] {
   return loraEbbs(MODEL, now, now + days * DAY).filter((e) => Date.parse(e.ebb_end) > now);
 }
 
-export function loraOverview(days = 60): LoraOverview {
-  return { ebbs: upcomingEbbs(days), min_range: LORA.minRange, big_range: LORA.bigRange, station: MODEL.station };
+export function loraOverview(days = 60, now = Date.now()): LoraOverview {
+  const from = ukToday(new Date(now));
+  const to = ukToday(new Date(now + days * DAY));
+  // Extend past `to` midnight so low water for a late-evening ebb on `to` is still found,
+  // and look back a day so ebbs that already finished earlier today are separated out.
+  const windowEnd = Date.parse(`${to}T23:59:59Z`) + 4 * 3_600_000;
+  const all = loraEbbs(MODEL, now - DAY, windowEnd);
+  const ebbs = all.filter((e) => Date.parse(e.ebb_end) > now && ukDate(e.main_wave) <= to);
+  const earlier_today = all.filter((e) => Date.parse(e.ebb_end) <= now && ukDate(e.main_wave) === from);
+  return { ebbs, from, to, earlier_today, min_range: LORA.minRange, big_range: LORA.bigRange, station: MODEL.station };
 }
 
 /** Sources with any stored releases (a failed or not-yet-run import leaves Where's the Water dates in use). */

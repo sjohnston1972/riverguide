@@ -37,6 +37,7 @@ function load(): Promise<TurnstileApi> {
 export class TurnstileWidget {
   private id: string | null = null;
   private pending: { resolve: (t: string) => void; reject: (e: Error) => void } | null = null;
+  private destroyed = false;
 
   private readonly el: HTMLElement;
   private readonly siteKey: string;
@@ -47,7 +48,9 @@ export class TurnstileWidget {
   }
 
   async token(): Promise<string> {
+    if (this.destroyed) throw new Error('Cancelled');
     const ts = await load();
+    if (this.destroyed) throw new Error('Cancelled');
     return new Promise<string>((resolve, reject) => {
       this.pending?.reject(new Error('Superseded'));
       this.pending = { resolve, reject };
@@ -74,5 +77,20 @@ export class TurnstileWidget {
         ts.reset(this.id);
       }
     });
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    const p = this.pending;
+    this.pending = null;
+    p?.reject(new Error('Cancelled'));
+    if (this.id != null) {
+      try {
+        window.turnstile?.remove(this.id);
+      } catch {
+        /* ignore if Turnstile already tore the widget down */
+      }
+      this.id = null;
+    }
   }
 }

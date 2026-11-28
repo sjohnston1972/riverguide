@@ -86,33 +86,59 @@
   margin-top: 4px;
 }
 
-/* Doubled class: Leaflet's own CSS loads later (lazily) and would otherwise win. */
+/* Higher specificity: Leaflet's own CSS loads later (lazily) and would otherwise win. */
 .leaflet-container.leaflet-container {
   font: inherit;
   background: var(--surface-2);
 }
 
-.leaflet-popup-content-wrapper,
-.leaflet-popup-tip,
-.leaflet-tooltip {
+.leaflet-container .leaflet-popup-content-wrapper,
+.leaflet-container .leaflet-popup-tip,
+.leaflet-container .leaflet-tooltip {
   background: var(--surface);
   color: var(--ink);
 }
 
-.leaflet-popup-content {
+.leaflet-container .leaflet-tooltip {
+  border-color: var(--rule);
+}
+
+.leaflet-container .leaflet-tooltip-top::before {
+  border-top-color: var(--surface);
+}
+
+.leaflet-container .leaflet-tooltip-bottom::before {
+  border-bottom-color: var(--surface);
+}
+
+.leaflet-container .leaflet-tooltip-left::before {
+  border-left-color: var(--surface);
+}
+
+.leaflet-container .leaflet-tooltip-right::before {
+  border-right-color: var(--surface);
+}
+
+.leaflet-container .leaflet-popup-content {
   margin: 12px 14px;
   font-size: 0.95rem;
   line-height: 1.4;
 }
 
-.leaflet-container a.leaflet-popup-close-button {
+.leaflet-container.leaflet-container a.leaflet-popup-close-button {
   width: 32px;
   height: 32px;
   font-size: 22px;
   line-height: 30px;
+  color: var(--ink-2);
 }
 
-.leaflet-control-attribution {
+.leaflet-container.leaflet-container a.leaflet-popup-close-button:hover,
+.leaflet-container.leaflet-container a.leaflet-popup-close-button:focus {
+  color: var(--ink);
+}
+
+.leaflet-container.leaflet-container .leaflet-control-attribution {
   font-size: 11px;
 }
 
@@ -144,7 +170,7 @@
   }
 }
 
-.leaflet-control-attribution a {
+.leaflet-container .leaflet-control-attribution a {
   color: var(--loch);
 }
 

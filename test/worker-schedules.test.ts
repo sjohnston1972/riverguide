@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ukLocalNow } from '../src/shared/freshets.ts';
 import { ukToday } from '../src/shared/status.ts';
-import { damSchedule, releasesOverview, releasingToday } from '../src/worker/schedules.ts';
+import { damSchedule, loraOverview, releasesOverview, releasingToday } from '../src/worker/schedules.ts';
 
 interface Freshet {
   source: string;
@@ -105,5 +105,25 @@ describe('releasesOverview', () => {
     expect(o.dams[0]).toMatchObject({ key: 'new-place', river: 'New Place', sections: [] });
     expect(o.dams[1]).toMatchObject({ key: 'garry', sections: [{ slug: 'river-garry' }] });
     expect(o.dams.find((d) => d.key === 'lyon')?.releases).toEqual([]);
+  });
+});
+
+describe('loraOverview', () => {
+  it('returns the forecast window and separates ebbs that already finished earlier today', () => {
+    // Pick a spring-tide day from a 30-day scan so we can test right after its ebb finishes.
+    const probe = loraOverview(30, Date.parse('2026-06-01T00:00:00Z'));
+    expect(probe.from).toBe('2026-06-01');
+    expect(probe.to).toBe('2026-07-01');
+    // Find an ebb whose main_wave and ebb_end fall on the same UK day, and check 30 min after it ends.
+    const sample = probe.ebbs.find((e) => {
+      const waveDay = ukToday(new Date(e.main_wave));
+      const afterDay = ukToday(new Date(Date.parse(e.ebb_end) + 30 * 60_000));
+      return waveDay === afterDay;
+    })!;
+    const after = Date.parse(sample.ebb_end) + 30 * 60_000;
+    const overview = loraOverview(60, after);
+    expect(overview.from).toBe(ukToday(new Date(after)));
+    expect(overview.earlier_today.some((e) => Math.abs(Date.parse(e.main_wave) - Date.parse(sample.main_wave)) < 60_000)).toBe(true);
+    expect(overview.ebbs.every((e) => Date.parse(e.ebb_end) > after)).toBe(true);
   });
 });

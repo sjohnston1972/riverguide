@@ -38,12 +38,51 @@ function dayOptions(now = new Date()): { label: string; date: Date }[] {
   });
 }
 
-export function communityPanel(o: CommunityPanelOptions): HTMLElement {
+export interface CommunityPanel {
+  el: HTMLElement;
+  destroy(): void;
+}
+
+export function communityPanel(o: CommunityPanelOptions): CommunityPanel {
   const root = h('section', { class: 'community', id: 'report', tabindex: '-1', 'aria-label': 'Community level reports' });
+  const headSub = h('p', { class: 'muted loading' }, 'Loading community reports…');
+  const head = h('div', { class: 'community-head' }, h('h2', null, 'Paddled it recently?'), headSub);
+  const flashEl = h('p', { class: 'notice notice-ok', role: 'status', hidden: true });
+  const openBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-outline',
+      hidden: true,
+      onclick: () => {
+        expanded = true;
+        renderCta();
+      },
+    },
+    'Report how it was',
+  );
+  const pausedEl = h('p', { class: 'muted', hidden: true }, 'Community reports are paused at the moment.');
+  // Keep Turnstile's container stable in the DOM so re-renders never detach and reload its iframe.
   const tsBox = h('div', { class: 'community-check' });
+  const listEl = h('ul', { class: 'reports', hidden: true });
+  const moreBtn = h('button', {
+    type: 'button',
+    class: 'link-btn',
+    hidden: true,
+    onclick: () => {
+      showAll = !showAll;
+      renderList();
+    },
+  });
+  root.append(head, flashEl, openBtn, pausedEl, tsBox, listEl, moreBtn);
+
   let widget: TurnstileWidget | null = null;
   let state: CommunityReports | null = null;
   let expanded = false;
+  let openForm: HTMLElement | null = null;
+  let showAll = false;
+  let flashTimer: number | undefined;
+  let destroyed = false;
 
   /** Make sure this device has passed the one-off bot check. */
   async function ensureVerified(): Promise<void> {
@@ -73,7 +112,9 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
   }
 
   async function refresh(): Promise<void> {
-    state = await api.reports(o.slug);
+    const fresh = await api.reports(o.slug);
+    if (destroyed) return;
+    state = fresh;
     render();
   }
 
@@ -127,8 +168,23 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
       h('fieldset', null, h('legend', null, 'How was it?'), h('div', { class: 'verdicts' }, verdictBtns)),
       h('fieldset', null, h('legend', null, 'When did you paddle?'), h('div', { class: 'when' }, daySel, slotSel)),
       h('label', { class: 'note-label' }, 'Note', note),
-      tsBox,
-      h('div', { class: 'form-actions' }, submit, h('button', { type: 'button', class: 'btn btn-quiet', onclick: () => ((expanded = false), render()) }, 'Cancel')),
+      h(
+        'div',
+        { class: 'form-actions' },
+        submit,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-quiet',
+            onclick: () => {
+              expanded = false;
+              renderCta();
+            },
+          },
+          'Cancel',
+        ),
+      ),
       msg,
       h(
         'p',
@@ -149,14 +205,18 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
       msg.textContent = 'Saving…';
       withVerify(() => api.submitReport(o.slug, { verdict: chosen, paddled_at: paddledAt.toISOString(), note: note.value || undefined }))
         .then(({ report }) => {
+          if (destroyed) return;
           expanded = false;
           msg.textContent = '';
+          renderCta();
           return refresh().then(() => {
+            if (destroyed) return;
             flash(report.level != null ? `Thanks! Recorded as ${VERDICT_LABEL[report.verdict].toLowerCase()} at ${formatLevel(report.level)}.` : 'Thanks! Report added.');
             o.onChange();
           });
         })
         .catch((err: unknown) => {
+          if (destroyed) return;
           submit.disabled = false;
           msg.textContent = err instanceof Error ? err.message : "Couldn't save your report.";
         });
@@ -164,13 +224,16 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
     return f;
   }
 
-  let flashMsg = '';
   function flash(text: string): void {
-    flashMsg = text;
-    render();
-    setTimeout(() => {
-      flashMsg = '';
-      render();
+    if (destroyed) return;
+    window.clearTimeout(flashTimer);
+    flashEl.textContent = text;
+    flashEl.hidden = !text;
+    if (!text) return;
+    flashTimer = window.setTimeout(() => {
+      if (destroyed) return;
+      flashEl.textContent = '';
+      flashEl.hidden = true;
     }, 6000);
   }
 
@@ -208,12 +271,20 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
           {
             type: 'button',
             class: 'link-btn',
-            onclick: () =>
+            onclick: (e: Event) => {
+              const btn = e.currentTarget as HTMLButtonElement;
+              btn.disabled = true;
               void api
                 .deleteReport(r.id)
                 .then(() => refresh())
-                .then(() => o.onChange())
-                .catch(() => flash("Couldn't delete that report.")),
+                .then(() => {
+                  if (!destroyed) o.onChange();
+                })
+                .catch((err: unknown) => {
+                  btn.disabled = false;
+                  flash(err instanceof Error ? err.message : "Couldn't delete that report.");
+                });
+            },
           },
           'Delete',
         )
@@ -228,8 +299,13 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
                 const btn = e.currentTarget as HTMLButtonElement;
                 btn.disabled = true;
                 void withVerify(() => api.flag(r.id))
-                  .then(() => (btn.textContent = 'Reported'))
-                  .catch(() => (btn.disabled = false));
+                  .then(() => {
+                    if (!destroyed) btn.textContent = 'Reported';
+                  })
+                  .catch((err: unknown) => {
+                    btn.disabled = false;
+                    flash(err instanceof Error ? err.message : "Couldn't report that note.");
+                  });
               },
             },
             'Report note',
@@ -250,43 +326,69 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
     );
   }
 
-  let showAll = false;
+  function renderCta(): void {
+    if (!state || destroyed) return;
+    if (!state.enabled) {
+      openForm?.remove();
+      openForm = null;
+      openBtn.hidden = true;
+      pausedEl.hidden = false;
+      return;
+    }
+    pausedEl.hidden = true;
+    openBtn.hidden = expanded;
+    if (expanded && !openForm) {
+      openForm = form();
+      tsBox.before(openForm);
+    } else if (!expanded && openForm) {
+      openForm.remove();
+      openForm = null;
+    }
+  }
+
+  function renderList(): void {
+    if (!state || destroyed) return;
+    const reports = state.reports;
+    const visible = showAll ? reports : reports.slice(0, SHOW_FIRST);
+    listEl.replaceChildren(...visible.map(reportItem));
+    listEl.hidden = !visible.length;
+    moreBtn.hidden = reports.length <= SHOW_FIRST;
+    moreBtn.textContent = showAll ? 'Show fewer' : `Show all ${reports.length} reports`;
+  }
+
   function render(): void {
-    if (!state) return;
-    const s = state;
-    const head = h('div', { class: 'community-head' }, h('h2', null, 'Paddled it recently?'), h('p', { class: 'muted' }, progressText(s)));
-    const list = s.reports.length
-      ? h(
-          'ul',
-          { class: 'reports' },
-          (showAll ? s.reports : s.reports.slice(0, SHOW_FIRST)).map(reportItem),
-        )
-      : null;
-    const more =
-      s.reports.length > SHOW_FIRST
-        ? h('button', { type: 'button', class: 'link-btn', onclick: () => ((showAll = !showAll), render()) }, showAll ? 'Show fewer' : `Show all ${s.reports.length} reports`)
-        : null;
-    const cta = s.enabled
-      ? expanded
-        ? form()
-        : h('button', { type: 'button', class: 'btn btn-outline', onclick: () => ((expanded = true), render()) }, 'Report how it was')
-      : h('p', { class: 'muted' }, 'Community reports are paused at the moment.');
-    root.replaceChildren(head, flashMsg ? h('p', { class: 'notice notice-ok', role: 'status' }, flashMsg) : '', cta, list ?? '', more ?? '', expanded ? '' : tsBox);
+    if (!state || destroyed) return;
+    headSub.classList.remove('loading');
+    headSub.textContent = progressText(state);
+    renderCta();
+    renderList();
   }
 
   // Links elsewhere on the page ("please help provide calibration data") open the form.
   root.addEventListener('rg:open-report', () => {
-    if (!state?.enabled) return;
+    if (!state?.enabled || destroyed) return;
     expanded = true;
-    render();
+    renderCta();
   });
 
-  root.append(h('div', { class: 'community-head' }, h('h2', null, 'Paddled it recently?'), h('p', { class: 'muted loading' }, 'Loading community reports…')));
   o.data
     .then((d) => {
+      if (destroyed) return;
       state = d;
       render();
     })
-    .catch(() => root.replaceChildren(h('div', { class: 'community-head' }, h('h2', null, 'Paddled it recently?'), h('p', { class: 'muted' }, "Couldn't load community reports."))));
-  return root;
+    .catch(() => {
+      if (destroyed) return;
+      headSub.classList.remove('loading');
+      headSub.textContent = "Couldn't load community reports.";
+    });
+  return {
+    el: root,
+    destroy() {
+      destroyed = true;
+      window.clearTimeout(flashTimer);
+      widget?.destroy();
+      widget = null;
+    },
+  };
 }

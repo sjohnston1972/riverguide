@@ -170,12 +170,13 @@ describe('list filters', () => {
     expect(filtersFromQuery('?fav=1').fav).toBe(true);
     expect(filtersToQuery({ ...DEFAULT_FILTERS, fav: true })).toBe('?fav=1');
     expect(filtersFromQuery('?rise=1').rise).toBe(true);
-    // Favourites default on once there are favourites: the URL records only a change from the default.
+    // Favourites default on only for the bare home URL; any other filter writes `fav` explicitly so shared links match for every recipient.
     expect(filtersFromQuery('', true).fav).toBe(true);
     expect(filtersFromQuery('?fav=0', true).fav).toBe(false);
+    expect(filtersFromQuery('?status=runnable', true).fav).toBe(false);
     expect(filtersToQuery({ ...DEFAULT_FILTERS, fav: true }, true)).toBe('');
     expect(filtersToQuery({ ...DEFAULT_FILTERS, fav: false }, true)).toBe('?fav=0');
-    expect(filtersToQuery({ ...DEFAULT_FILTERS, rise: true })).toBe('?rise=1');
+    expect(filtersToQuery({ ...DEFAULT_FILTERS, rise: true })).toBe('?rise=1&fav=0');
   });
 
   it('shows rivers rising now or expected to rise', () => {

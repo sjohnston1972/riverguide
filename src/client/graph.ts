@@ -5,7 +5,7 @@ import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
 import type { GaugeOutlook, LevelPoint, LevelRange, RainSeries } from '../shared/types.ts';
 import { h } from './dom.ts';
-import { barScaleFloor, barSize, DAY, dayTotals, HOUR, outlookCurve, rainBars, recentSlope, ukMidnight } from './rainlayer.ts';
+import { barScaleFloor, barSize, dayTotals, HOUR, outlookCurve, rainBars, recentSlope, ukTime } from './rainlayer.ts';
 import { cssVar } from './theme.ts';
 
 export interface GraphOptions {
@@ -36,24 +36,33 @@ function withAlpha(color: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-const hourFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
-const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const UK = 'Europe/London';
+const hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: UK, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: UK, weekday: 'short' });
+const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: UK, day: 'numeric', month: 'short' });
 
-/** UK-style time axis: "06:00", "Tue" at midnight, or "6 Oct" for long periods. */
-const xValues =
+/** UK-style time axis: "06:00", "Tue" at UK midnight, or "6 Oct" for long periods. */
+export const xValues =
   (days?: number) =>
   (u: uPlot, splits: number[]): string[] => {
     const long = days != null ? days > 7 : (u.scales.x.max ?? 0) - (u.scales.x.min ?? 0) > 4 * 86400;
     return splits.map((s) => {
       const d = new Date(s * 1000);
       if (long) return dateFmt.format(d);
-      if (d.getHours() === 0 && d.getMinutes() === 0) return dayFmt.format(d);
-      return hourFmt.format(d);
+      const hm = hourFmt.format(d);
+      return hm === '00:00' ? dayFmt.format(d) : hm;
     });
   };
 
-const timeFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const timeFmt = new Intl.DateTimeFormat('en-GB', {
+  timeZone: UK,
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
 
 export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOptions = {}): LevelGraph {
   const xs: number[] = [];
@@ -70,16 +79,17 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
   const rain = opts.rain ?? null;
   const days = opts.days ?? 2;
   const now = Date.now();
-  const today = ukMidnight(now);
-  // With rain the graph runs on to the end of the day after tomorrow.
-  const end = rain ? today + 3 * DAY : null;
+  // With rain the graph runs on to the end of the day after tomorrow (UK midnight 3 days on).
+  const end = rain ? ukTime(now, 3, 0) : null;
   const last = points.length ? points[points.length - 1] : null;
-  /** The outlook's predicted levels, placed at midday on their days. */
+  const tLast = last ? Date.parse(last.t) : NaN;
+  /** The outlook's predicted levels, placed at UK midday on their days (skipped if a lagging clock puts them at or before the latest reading). */
   const ahead: Array<{ name: string; t: number; r: LevelRange }> = [];
-  if (rain && last && opts.outlook?.tomorrow) {
-    ahead.push({ name: 'Tomorrow', t: today + DAY + 12 * HOUR, r: opts.outlook.tomorrow });
-    const t = today + 2 * DAY + 12 * HOUR;
-    if (opts.outlook.day_after) ahead.push({ name: dayFmt.format(t), t, r: opts.outlook.day_after });
+  if (rain && last && Number.isFinite(tLast) && opts.outlook?.tomorrow) {
+    const t1 = ukTime(now, 1, 12);
+    if (t1 > tLast) ahead.push({ name: 'Tomorrow', t: t1, r: opts.outlook.tomorrow });
+    const t2 = ukTime(now, 2, 12);
+    if (opts.outlook.day_after && t2 > tLast) ahead.push({ name: dayFmt.format(t2), t: t2, r: opts.outlook.day_after });
   }
   let plot: uPlot | null = null;
   /** Plot height: fixed, or what the container leaves after everything else uPlot draws (the legend). */
@@ -101,7 +111,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
       run: cssVar('--st-runnable') || '#0b7d6e',
       high: cssVar('--st-high') || '#a2306a',
       text: cssVar('--ink') || '#13242b',
-      quiet: cssVar('--ink-3') || '#6b7c82',
+      quiet: cssVar('--ink-3') || '#54656b',
       surface: cssVar('--surface') || '#ffffff',
       rain: cssVar('--rain') || '#6a72c9',
       rainDue: cssVar('--rain-due') || '#a7acdf',
@@ -184,7 +194,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
         const mm = d.mm + d.forecastMm;
         if (mm < (days > 7 ? 8 : 1)) continue;
         const a = Math.max(d.start, from);
-        const cx = X(a + (Math.min(d.start + DAY, to) - a) / 2);
+        const cx = X(a + (Math.min(ukTime(d.start, 1, 0), to) - a) / 2);
         if (cx < left + 14 * dpr || cx > left + width - 14 * dpr || placed.some((p) => Math.abs(p - cx) < 40 * dpr)) continue;
         placed.push(cx);
         ctx.fillStyle = d.forecastMm > d.mm ? c.quiet : c.ink;
@@ -313,6 +323,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
       width: Math.max(260, el.clientWidth),
       height: plotHeight(),
       padding: [rain ? 14 + RAIN_STRIP : 14, 10, 0, 0],
+      tzDate: (ts) => uPlot.tzDate(new Date(ts * 1000), UK),
       cursor: { drag: { x: false, y: false, setScale: false }, points: { size: 8 } },
       // No legend: its on/off box for the line only got in the way. The levels that matter are
       // labelled on the plot (the latest reading and the outlook).

@@ -47,6 +47,7 @@ export function damReleaseRow(r: DamRelease, now = ukLocalNow()): HTMLElement {
 }
 
 export const ebbDayKey = (e: LoraEbb) => dateKey.format(new Date(e.main_wave));
+export const ukClockTime = (iso: string) => timeFmt.format(new Date(iso));
 
 /** One Falls of Lora ebb as a row: day, when the main wave runs, size and Oban range. */
 export function ebbRow(e: LoraEbb, now = Date.now()): HTMLElement {

@@ -20,9 +20,15 @@ export interface FeedbackFormOptions {
   previousPath: () => string | null;
 }
 
-export function feedbackForm(o: FeedbackFormOptions): HTMLElement {
+export interface FeedbackForm {
+  el: HTMLElement;
+  destroy(): void;
+}
+
+export function feedbackForm(o: FeedbackFormOptions): FeedbackForm {
   const root = h('div', { class: 'feedback' });
   let widget: TurnstileWidget | null = null;
+  let destroyed = false;
 
   function form(): HTMLElement {
     let kind: FeedbackKind | null = null;
@@ -87,10 +93,12 @@ export function feedbackForm(o: FeedbackFormOptions): HTMLElement {
         });
       })()
         .then(() => {
+          widget?.destroy();
           widget = null;
-          root.replaceChildren(sent());
+          if (!destroyed) root.replaceChildren(sent());
         })
         .catch((err: unknown) => {
+          if (destroyed) return;
           submit.disabled = false;
           msg.textContent = err instanceof Error ? err.message : 'Couldn’t send your message.';
         });
@@ -108,5 +116,12 @@ export function feedbackForm(o: FeedbackFormOptions): HTMLElement {
   }
 
   root.append(form());
-  return root;
+  return {
+    el: root,
+    destroy() {
+      destroyed = true;
+      widget?.destroy();
+      widget = null;
+    },
+  };
 }

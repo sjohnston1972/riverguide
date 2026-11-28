@@ -7,7 +7,7 @@
 // - everything else (graphs, weather, reports, chat): network only
 // Change VERSION to drop every cache on the next visit.
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const PAGES = `rg-pages-${VERSION}`;
 const API = `rg-api-${VERSION}`;
 const STATIC = `rg-static-${VERSION}`;
@@ -15,6 +15,9 @@ const STATIC = `rg-static-${VERSION}`;
 const NETWORK_WAIT_MS = 4000;
 /** Hashed assets kept; older ones are dropped as new builds arrive. */
 const STATIC_MAX = 60;
+
+const isHtml = (res) => /^text\/html\b/i.test(res.headers.get('content-type') || '');
+const isFileLike = (pathname) => /\/[^/]+\.[a-z0-9]+$/i.test(pathname);
 
 // Save the app shell, the build files it loads, and the section list on install, so a single
 // visit is enough to open the app later with no signal (the first page load happens before
@@ -24,17 +27,23 @@ self.addEventListener('install', (event) => {
     (async () => {
       try {
         const shell = await fetch('/', { cache: 'no-cache' });
-        if (!shell.ok) return;
+        if (!shell.ok || !isHtml(shell)) return;
         const html = await shell.clone().text();
         await (await caches.open(PAGES)).put('/', shell);
         const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/(?:(?:assets|fonts)\/[^"]+|theme-init\.js))"/g)].map((m) => m[1]))];
         const statics = await caches.open(STATIC);
-        await Promise.all(assets.map((a) => statics.add(a).catch(() => undefined)));
+        await Promise.all(
+          assets.map((a) =>
+            fetch(a)
+              .then((r) => (r.ok && !isHtml(r) ? statics.put(a, r) : undefined))
+              .catch(() => undefined),
+          ),
+        );
         const api = await caches.open(API);
         await Promise.all(
           ['/api/sections', '/api/config'].map((u) =>
             fetch(u)
-              .then((r) => (r.ok ? api.put(u, r) : undefined))
+              .then((r) => (r.ok && !isHtml(r) ? api.put(u, r) : undefined))
               .catch(() => undefined),
           ),
         );
@@ -62,22 +71,27 @@ const offline = (res) => {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 };
 
-/** Network first, falling back to the saved copy on failure or after NETWORK_WAIT_MS. */
-async function networkFirst(event, cacheName, key) {
+/** Network first, falling back to the saved copy on failure, 5xx, or after NETWORK_WAIT_MS. */
+async function networkFirst(event, cacheName, key, shouldCache) {
   const cache = await caches.open(cacheName);
   const network = fetch(event.request).then(async (res) => {
-    if (res.ok) await cache.put(key, res.clone());
+    if (res.ok && (!shouldCache || shouldCache(res))) await cache.put(key, res.clone());
     return res;
   });
   event.waitUntil(network.catch(() => undefined)); // keep refreshing the saved copy even after a fallback
   const saved = await cache.match(key);
   if (!saved) return network;
-  const slow = new Promise((resolve) => setTimeout(() => resolve('slow'), NETWORK_WAIT_MS));
+  let timer;
+  const slow = new Promise((resolve) => {
+    timer = setTimeout(() => resolve('slow'), NETWORK_WAIT_MS);
+  });
   try {
     const first = await Promise.race([network, slow]);
-    return first === 'slow' ? offline(saved) : first;
+    return first === 'slow' || first.status >= 500 ? offline(saved) : first;
   } catch {
     return offline(saved);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -86,10 +100,13 @@ async function cacheFirst(request) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const res = await fetch(request);
-  if (res.ok) {
+  // Missing /assets/* returns the SPA shell (200 text/html): never cache HTML as a script, style or font.
+  if (res.ok && !isHtml(res)) {
     await cache.put(request, res.clone());
-    const keys = await cache.keys();
-    for (const old of keys.slice(0, Math.max(0, keys.length - STATIC_MAX))) await cache.delete(old);
+    if (new URL(request.url).pathname.startsWith('/assets/')) {
+      const assetKeys = (await cache.keys()).filter((k) => new URL(k.url).pathname.startsWith('/assets/'));
+      for (const old of assetKeys.slice(0, Math.max(0, assetKeys.length - STATIC_MAX))) await cache.delete(old);
+    }
   }
   return res;
 }
@@ -100,10 +117,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Every page is the same app shell, so one saved copy serves any URL.
-  if (req.mode === 'navigate') return event.respondWith(networkFirst(event, PAGES, '/'));
+  // Every app page is the same shell, so one saved copy serves any URL. Skip /api/ and direct files.
+  if (req.mode === 'navigate') {
+    if (url.pathname.startsWith('/api/') || isFileLike(url.pathname)) return;
+    return event.respondWith(networkFirst(event, PAGES, '/', isHtml));
+  }
   if (url.pathname === '/api/sections' || url.pathname === '/api/config' || /^\/api\/sections\/[a-z0-9-]+$/i.test(url.pathname)) {
-    return event.respondWith(networkFirst(event, API, url.pathname));
+    return event.respondWith(networkFirst(event, API, url.pathname, (res) => !isHtml(res)));
   }
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/') || url.pathname === '/theme-init.js') {
     return event.respondWith(cacheFirst(req));

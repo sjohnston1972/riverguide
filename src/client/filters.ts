@@ -30,23 +30,22 @@ function clampGrade(v: string | null, fallback: number): number {
   return Number.isInteger(n) && n >= 1 && n <= 6 ? n : fallback;
 }
 
-/** `favDefault`: whether the favourites filter is on when the URL doesn't say (on once there are favourites). */
+/** `favDefault`: whether the favourites filter is on for the bare home URL (on once there are favourites). */
 export function filtersFromQuery(search: string, favDefault = false): Filters {
   const p = new URLSearchParams(search);
   const status = (p.get('status') ?? 'any') as StatusFilter;
   let gmin = clampGrade(p.get('gmin'), 1);
   let gmax = clampGrade(p.get('gmax'), 6);
   if (gmin > gmax) [gmin, gmax] = [gmax, gmin];
-  return {
-    q: (p.get('q') ?? '').slice(0, 80),
-    region: (REGIONS as readonly string[]).includes(p.get('region') ?? '') ? p.get('region')! : '',
-    gmin,
-    gmax,
-    status: p.get('now') === '1' ? 'runnable' : STATUSES.includes(status) ? status : 'any',
-    sort: p.get('sort') === 'name' ? 'name' : 'status',
-    fav: p.get('fav') === '1' ? true : p.get('fav') === '0' ? false : favDefault,
-    rise: p.get('rise') === '1',
-  };
+  const q = (p.get('q') ?? '').slice(0, 80);
+  const region = (REGIONS as readonly string[]).includes(p.get('region') ?? '') ? p.get('region')! : '';
+  const parsedStatus: StatusFilter = p.get('now') === '1' ? 'runnable' : STATUSES.includes(status) ? status : 'any';
+  const sort: SortKey = p.get('sort') === 'name' ? 'name' : 'status';
+  const rise = p.get('rise') === '1';
+  const hasOther = Boolean(q.trim() || region || gmin !== 1 || gmax !== 6 || parsedStatus !== 'any' || sort !== 'status' || rise);
+  // Apply the personal favourites default only to the bare URL so a shared filter link never inherits the recipient's default.
+  const fav = p.get('fav') === '1' ? true : p.get('fav') === '0' ? false : hasOther ? false : favDefault;
+  return { q, region, gmin, gmax, status: parsedStatus, sort, fav, rise };
 }
 
 export function filtersToQuery(f: Filters, favDefault = false): string {
@@ -57,8 +56,9 @@ export function filtersToQuery(f: Filters, favDefault = false): string {
   if (f.gmax !== 6) p.set('gmax', String(f.gmax));
   if (f.status !== 'any') p.set('status', f.status);
   if (f.sort !== 'status') p.set('sort', f.sort);
-  if (f.fav !== favDefault) p.set('fav', f.fav ? '1' : '0');
   if (f.rise) p.set('rise', '1');
+  // Write `fav` explicitly whenever any other filter is set so shared URLs mean the same thing to every recipient.
+  if (p.size > 0 || f.fav !== favDefault) p.set('fav', f.fav ? '1' : '0');
   const s = p.toString();
   return s ? `?${s}` : '';
 }

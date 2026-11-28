@@ -118,7 +118,9 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
         })
         .catch(() => undefined);
     };
-    const community = communityPanel({ slug, gaugeName: d.gauge_name, siteKey: ctx.config()?.turnstile_site_key ?? null, data: reports, onChange });
+    const panel = communityPanel({ slug, gaugeName: d.gauge_name, siteKey: ctx.config()?.turnstile_site_key ?? null, data: reports, onChange });
+    cleanups.push(() => panel.destroy());
+    const community = panel.el;
     if (PHONE.matches) {
       renderPhone(d, now, community);
       return;
@@ -563,9 +565,9 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
           const map = baseMap(mapEl, { scrollWheelZoom: false });
           cleanups.push(() => map.remove());
           const pts: [number, number][] = [];
-          const add = (p: { lat: number; lon: number }, label: string, letter: string, color: string) => {
+          const add = (p: { lat: number; lon: number }, label: string, letter: string, kind: 'put' | 'take') => {
             const m = L.marker([p.lat, p.lon], {
-              icon: L.divIcon({ className: 'place-marker', html: `<span style="background:${color}">${letter}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
+              icon: L.divIcon({ className: `place-marker place-marker-${kind}`, html: `<span>${letter}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
               title: label,
               alt: label,
             });
@@ -573,11 +575,13 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
             m.addTo(map);
             pts.push([p.lat, p.lon]);
           };
-          const loch = cssColor('--loch', '#1c6596');
-          if (put) add(put, `Put-in: ${put.label}`, 'P', loch);
-          if (take) add(take, `Take-out: ${take.label}`, 'T', cssColor('--ink', '#14232b'));
+          if (put) add(put, `Put-in: ${put.label}`, 'P', 'put');
+          if (take) add(take, `Take-out: ${take.label}`, 'T', 'take');
           if (!pts.length && centre) {
-            L.circleMarker([centre.lat, centre.lon], { radius: 9, color: loch, weight: 2, dashArray: approx ? '3 3' : undefined, fillOpacity: 0.25 }).addTo(map);
+            const circle = L.circleMarker([centre.lat, centre.lon], { radius: 9, color: cssColor('--loch', '#1c6596'), weight: 2, dashArray: approx ? '3 3' : undefined, fillOpacity: 0.25 }).addTo(map);
+            const onTheme = () => circle.setStyle({ color: cssColor('--loch', '#1c6596') });
+            document.addEventListener('rg:theme', onTheme);
+            cleanups.push(() => document.removeEventListener('rg:theme', onTheme));
             pts.push([centre.lat, centre.lon]);
           }
           if (pts.length === 1) map.setView(pts[0], 12);
