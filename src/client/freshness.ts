@@ -15,13 +15,13 @@ export function gaugeNow(g: Gauge, now = Date.now()): Gauge {
 function linkNow(l: SectionGaugeLink, now: number): SectionGaugeLink {
   const gauge = gaugeNow(l.gauge, now);
   if (gauge === l.gauge) return l;
-  return { ...l, gauge, status: 'unknown', step: null, status_tomorrow: null, step_tomorrow: null };
+  return { ...l, gauge, status: 'unknown', step: null, status_tomorrow: null, status_tomorrow_range: null, step_tomorrow: null };
 }
 
 export function summaryNow<T extends SectionSummary>(s: T, now = Date.now()): T {
   // No gauge: nothing to go stale.
   if (s.stale || !s.station_no || !isStale(s.level_at, now)) return s;
-  return { ...s, stale: true, status: 'unknown', trend: 'unknown', step: null, outlook: null, status_tomorrow: null, step_tomorrow: null, tomorrow: null };
+  return { ...s, stale: true, status: 'unknown', trend: 'unknown', step: null, outlook: null, status_tomorrow: null, status_tomorrow_range: null, step_tomorrow: null, tomorrow: null };
 }
 
 export function detailNow(d: SectionDetail, now = Date.now()): SectionDetail {

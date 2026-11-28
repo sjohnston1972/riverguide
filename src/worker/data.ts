@@ -4,7 +4,7 @@ import { distanceKm } from '../shared/geo.ts';
 import { parseJson } from '../shared/json.ts';
 import { type StoredRecent, toRecentLevels } from '../shared/recent.ts';
 import { type DurationCurve, pctForLevel } from '../shared/duration.ts';
-import { gaugeTrend, isStale, linkRank, linkStatus, paddlerStep, runnableMax, typicalStatus, ukToday } from '../shared/status.ts';
+import { gaugeTrend, isStale, linkRank, linkStatus, linkStatusRange, paddlerStep, runnableMax, typicalStatus, ukToday } from '../shared/status.ts';
 import { damSchedule, releasingToday, sectionEbbs, sectionReleasingToday } from './schedules.ts';
 import type {
   BandBasis,
@@ -122,7 +122,7 @@ function freshOutlook(o: GaugeOutlook | null, now: number): GaugeOutlook | null 
   };
 }
 
-function toLink(l: LinkRow, gauge: Gauge): SectionGaugeLink {
+export function toLink(l: LinkRow, gauge: Gauge): SectionGaugeLink {
   const levels = parseJson<PaddlerLevels>(l.levels);
   const tomorrow = gauge.outlook?.tomorrow?.level ?? null;
   return {
@@ -139,6 +139,7 @@ function toLink(l: LinkRow, gauge: Gauge): SectionGaugeLink {
     levels,
     step: paddlerStep(gauge.level, gauge.stale, levels),
     status_tomorrow: tomorrow == null ? null : linkStatus(tomorrow, false, l.min_level, l.max_level, levels),
+    status_tomorrow_range: linkStatusRange(gauge.outlook?.tomorrow, l.min_level, l.max_level, levels),
     step_tomorrow: paddlerStep(tomorrow, false, levels),
   };
 }
@@ -222,6 +223,7 @@ function summarise(
     release_today: releaseToday,
     outlook: h.link?.gauge.outlook?.direction ?? null,
     status_tomorrow: h.link?.status_tomorrow ?? null,
+    status_tomorrow_range: h.link?.status_tomorrow_range ?? null,
     step_tomorrow: h.link?.step_tomorrow ?? null,
     recent: h.link && recent ? toRecentLevels(recent.get(h.link.station_no) ?? null) : null,
     min_level: h.link?.min_level ?? null,

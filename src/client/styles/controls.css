@@ -98,6 +98,13 @@
   background: var(--st-runnable);
 }
 
+/* Running tomorrow: a ring, not yet filled in. */
+.chip-dot-tomorrow {
+  box-sizing: border-box;
+  border: 2px solid var(--st-runnable);
+  background: none;
+}
+
 .chip[aria-pressed='true'] {
   background: var(--st-runnable-tint);
   border-color: var(--st-runnable);

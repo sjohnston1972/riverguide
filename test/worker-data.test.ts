@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BandBasis, Confidence, Relation, SectionGaugeLink, SectionStatus } from '../src/shared/types.ts';
-import { headline, toGauge } from '../src/worker/data.ts';
+import type { BandBasis, Confidence, Gauge, Relation, SectionGaugeLink, SectionStatus } from '../src/shared/types.ts';
+import { headline, toGauge, toLink } from '../src/worker/data.ts';
 
 const link = (station_no: string, basis: BandBasis, confidence: Confidence, relation: Relation, status: SectionStatus, banded = true): SectionGaugeLink =>
   ({
@@ -41,4 +41,12 @@ it('drops a recent outlook at UK midnight and dates the targets from its issue d
     tomorrow_date: '2026-07-11', day_after_date: '2026-07-12',
   });
   expect(toGauge(row, Date.parse('2026-07-10T23:00:00Z')).outlook).toBeNull();
+});
+
+it("sends the status at each end of tomorrow's likely range on a gauge link (#68)", () => {
+  const row = { station_no: 'G1', relation: 'on-section', min_level: 0.5, max_level: 1.5, basis: 'manual', confidence: 'high', reason: '', levels: null } as unknown as Parameters<typeof toLink>[0];
+  const gauge = (tomorrow: { level: number; lo: number; hi: number } | null) => ({ station_no: 'G1', level: 0.4, stale: false, outlook: tomorrow ? { tomorrow } : null }) as unknown as Gauge;
+  expect(toLink(row, gauge({ level: 0.8, lo: 0.45, hi: 1 }))).toMatchObject({ status_tomorrow: 'runnable', status_tomorrow_range: { lo: 'low', hi: 'runnable' } });
+  expect(toLink(row, gauge({ level: 0.8, lo: 0.6, hi: 1 }))).toMatchObject({ status_tomorrow: 'runnable', status_tomorrow_range: { lo: 'runnable', hi: 'runnable' } });
+  expect(toLink(row, gauge(null))).toMatchObject({ status_tomorrow: null, status_tomorrow_range: null });
 });
