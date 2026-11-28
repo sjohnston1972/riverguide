@@ -1,0 +1,72 @@
+/* ---------- Loading, errors, notices ---------- */
+.skel {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--rule) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.skel-wrap {
+  display: grid;
+  gap: 10px;
+}
+
+.skel-row {
+  height: 64px;
+}
+
+.skel-block {
+  height: 140px;
+}
+
+.skel-graph {
+  height: 220px;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.notice {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
+
+.notice-error {
+  border-color: var(--st-high);
+  border-left-width: 4px;
+}
+
+.empty {
+  padding: 32px 16px;
+  text-align: center;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px dashed var(--rule-strong);
+}
+

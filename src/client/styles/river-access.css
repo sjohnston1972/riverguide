@@ -1,0 +1,112 @@
+/* Put-in / take-out */
+.mini-map {
+  height: 240px;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.place-marker span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #fff;
+  font: 700 0.9rem/1 var(--font-display);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.places {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.places li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.place-tag {
+  font: 700 0.85rem/1 var(--font-display);
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--loch-tint);
+  color: var(--loch);
+}
+
+.place-dir {
+  font-weight: 600;
+  font-size: 0.9rem;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.precision {
+  font-size: 0.85rem;
+}
+
+/* Nearby */
+.nearby {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.nearby-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 12px 14px;
+  align-items: center;
+}
+
+.nearby-item + .nearby-item {
+  border-top: 1px solid var(--rule);
+}
+
+.nearby-main,
+.nearby-side {
+  display: grid;
+  gap: 2px;
+}
+
+.nearby-main .muted {
+  font-size: 0.85rem;
+}
+
+.nearby-side {
+  justify-items: end;
+  text-align: right;
+}
+
+.nearby-name {
+  font-weight: 600;
+}
+
+.nearby-side .reading-time {
+  font-size: 0.78rem;
+}
+
+/* Guide text */
+.guide-field {
+  display: grid;
+  gap: 4px;
+}
+
+.guide-field p {
+  white-space: pre-line;
+  max-width: 70ch;
+}
+

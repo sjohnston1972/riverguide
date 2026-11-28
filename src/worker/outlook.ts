@@ -1,7 +1,7 @@
 // Level outlooks: computed for every gauge with a model on each poll (poll.ts)
 // and stored as JSON on the gauge row so page loads stay cheap.
 
-import { type DailyRain, direction, type ForecastModel, predictLevels } from '../shared/forecast.ts';
+import { type DailyRain, type DayPeaks, direction, type ForecastModel, predictOutlook } from '../shared/forecast.ts';
 import { correctRange, type LearnedOutlook } from '../shared/learning.ts';
 import { ukToday } from '../shared/status.ts';
 import type { GaugeOutlook, Trend } from '../shared/types.ts';
@@ -19,6 +19,7 @@ const RAIN_MAX_AGE_MS = 6 * 3_600_000;
 /**
  * `dayChange`: level now minus 24 hours ago (null when unknown; models that use it then assume no change).
  * `learned`: corrections learned from checked outlooks (shared/learning.ts); a demoted gauge shows a direction only.
+ * `peaks`: yesterday's peak and today's so far, used on days with rain still to show in the river.
  */
 export function computeOutlook(
   level: number,
@@ -28,11 +29,12 @@ export function computeOutlook(
   now = Date.now(),
   dayChange: number | null = null,
   learned: LearnedOutlook | null = null,
+  peaks: DayPeaks | null = null,
 ): GaugeOutlook | null {
   if (!rain || rain.day !== ukToday(new Date(now)) || now - Date.parse(rain.at) > RAIN_MAX_AGE_MS) return null;
   const base = { rain_today_mm: rain.today, rain_tomorrow_mm: rain.tomorrow, at: new Date(now).toISOString() };
   if (model?.usable && model.levels && !learned?.demoted) {
-    const p = predictLevels(model, level, rain, dayChange ?? 0);
+    const p = predictOutlook(model, level, rain, dayChange ?? 0, peaks);
     const floor = Math.min(level, model.levels[0]);
     const tomorrow = learned ? correctRange(p.tomorrow, learned.tomorrow, floor) : p.tomorrow;
     const dayAfter = learned ? correctRange(p.dayAfter, learned.day_after, floor) : p.dayAfter;

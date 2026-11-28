@@ -2,11 +2,12 @@
 // still open with no signal. Kept deliberately small:
 // - pages and the section list/pages: network first; on failure, or when the
 //   network is too slow to be useful, the last copy, marked x-rg-offline: 1
-// - hashed build assets, fonts, icons: cache first (their URLs change when they do)
+// - hashed build assets, fonts, icons, theme-init.js: cache first (their URLs change when
+//   they do; theme-init.js and icons don't, so bump VERSION when they change)
 // - everything else (graphs, weather, reports, chat): network only
 // Change VERSION to drop every cache on the next visit.
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const PAGES = `rg-pages-${VERSION}`;
 const API = `rg-api-${VERSION}`;
 const STATIC = `rg-static-${VERSION}`;
@@ -26,7 +27,7 @@ self.addEventListener('install', (event) => {
         if (!shell.ok) return;
         const html = await shell.clone().text();
         await (await caches.open(PAGES)).put('/', shell);
-        const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/(?:assets|fonts)\/[^"]+)"/g)].map((m) => m[1]))];
+        const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/(?:(?:assets|fonts)\/[^"]+|theme-init\.js))"/g)].map((m) => m[1]))];
         const statics = await caches.open(STATIC);
         await Promise.all(assets.map((a) => statics.add(a).catch(() => undefined)));
         const api = await caches.open(API);
@@ -104,7 +105,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/api/sections' || url.pathname === '/api/config' || /^\/api\/sections\/[a-z0-9-]+$/i.test(url.pathname)) {
     return event.respondWith(networkFirst(event, API, url.pathname));
   }
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/')) {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/') || url.pathname === '/theme-init.js') {
     return event.respondWith(cacheFirst(req));
   }
 });

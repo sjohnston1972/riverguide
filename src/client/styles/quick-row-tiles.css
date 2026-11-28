@@ -1,0 +1,203 @@
+/* Below desktop: Favourites, Filters and List / Map on one line, all the same height. */
+@media (max-width: 899px) {
+  /* One line; it only wraps if even the compact version (below) can't fit. */
+  .quick-row {
+    container-type: inline-size;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .quick-row .chip {
+    flex: none;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 14px;
+    gap: 6px;
+  }
+
+  .quick-row .view-toggle {
+    height: 40px;
+    margin-left: auto;
+    padding: 3px;
+    align-items: stretch;
+  }
+
+  .quick-row .view-toggle .seg {
+    min-height: 0;
+    padding: 0 12px;
+  }
+
+  /* The count on its own above the list. */
+  .results-bar {
+    margin-bottom: 8px;
+  }
+}
+
+@media (max-width: 599px) {
+  .quick-row {
+    gap: 6px;
+  }
+
+  .quick-row .chip {
+    padding: 0 11px;
+    font-size: 0.9rem;
+  }
+
+  .quick-row .view-toggle .seg {
+    gap: 4px;
+    padding: 0 9px;
+    font-size: 0.88rem;
+  }
+
+  .quick-row .chip .icon svg,
+  .quick-row .view-toggle .icon svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+/* A narrow row (a small phone, or large text): Filters, List and Map lose their icons. In em, so it
+   follows the text size. */
+@container (max-width: 21em) {
+  .quick-row .filter-toggle .icon,
+  .quick-row .view-toggle .icon {
+    display: none;
+  }
+
+  .quick-row .chip {
+    padding: 0 10px;
+  }
+
+  .quick-row .view-toggle .seg {
+    padding: 0 9px;
+  }
+}
+
+/* Phones: every river tile the same height. Each line is one line high: the name and the
+   region/grade line cut short with an ellipsis, status, the paddler step on a line of its own,
+   then tomorrow (the step and tomorrow lines kept even when empty). The favourite star is docked
+   top right, the level (with its sparkline) bottom right. */
+@media (max-width: 599px) {
+  .river-list .river-item {
+    position: relative;
+  }
+
+  .river-list .river-row {
+    /* One height for every chip and every chip line. */
+    --chip-h: 1.3rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'main main'
+      'status level'
+      'status level'
+      'tomorrow level';
+    /* Fixed line heights (in rem, so they follow the text size): nothing inside can stretch a tile. */
+    grid-template-rows: auto var(--chip-h) var(--chip-h) var(--chip-h);
+    column-gap: 10px;
+    row-gap: 4px;
+    align-items: center;
+    padding-right: 10px;
+  }
+
+  .river-list .row-main {
+    grid-area: main;
+    /* Clear of the star. */
+    padding-right: 34px;
+  }
+
+  .river-list .row-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .river-list .river-item .fav-row {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+  }
+
+  .river-list .row-side {
+    display: contents;
+  }
+
+  /* Two lines: the status (and any release), then the step beneath it. */
+  .river-list .row-status {
+    grid-area: status;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    row-gap: 4px;
+    height: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .river-list .row-status .step-tag {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .river-list .row-status > *,
+  .river-list .row-tomorrow > * {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    height: var(--chip-h);
+    line-height: 1;
+  }
+
+  /* "Old reading" repeats the level's own "old" mark. */
+  .river-list .row-status .reason-tag {
+    display: none;
+  }
+
+  .river-list .tomorrow-long {
+    display: none;
+  }
+
+  .river-list .tomorrow-short {
+    display: inline;
+  }
+
+  .river-list .row-tomorrow {
+    grid-area: tomorrow;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    height: var(--chip-h);
+  }
+
+  .river-list .row-side .lvl {
+    grid-area: level;
+    align-self: end;
+    justify-self: end;
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--rule);
+    font-size: 1.55rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  /* Inside the level box, small enough to leave the status line its room. */
+  .river-list .spark {
+    width: 56px;
+    height: 22px;
+  }
+
+  .river-list .row-side .lvl-none {
+    padding: 0 0 2px;
+    border: 0;
+    background: none;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+}
+

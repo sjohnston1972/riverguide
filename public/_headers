@@ -1,0 +1,29 @@
+# Security headers for static asset responses (the app shell, including the SPA fallback,
+# build assets, fonts, icons, sw.js). Workers static assets read this file; it does NOT
+# apply to responses the Worker makes (/api/*), which are JSON.
+#
+# Content-Security-Policy, built from what the browser actually loads:
+#   script-src   self: the Vite bundle, /theme-init.js and /sw.js (no inline scripts).
+#                challenges.cloudflare.com: Turnstile's api.js (reports, votes, feedback, chat).
+#   style-src    self: bundled CSS, including Leaflet's and uPlot's.
+#                'unsafe-inline': style="" attributes set by the app (band bar, rain chart,
+#                map pins), by Leaflet and uPlot, and the <noscript> note.
+#   img-src      self: icons and weather icons. data: Vite inlines small images (Leaflet's).
+#                *.tile.openstreetmap.org: map tiles (a/b/c subdomains, src/client/maplib.ts).
+#   font-src     self: Barlow, self-hosted under /fonts.
+#   connect-src  self: the Worker's /api, and the service worker's fetches.
+#   frame-src    challenges.cloudflare.com: the Turnstile widget iframe.
+#   worker-src   self: /sw.js.
+# Everything else is denied by default-src 'self' or below. frame-ancestors 'none' (and
+# X-Frame-Options for old browsers) stops other sites framing River Guide.
+# Permissions-Policy turns off device features the site never uses, for it and any frame
+# (motion sensors are left alone in case Turnstile's checks read them).
+# Turnstile's CSP needs: https://developers.cloudflare.com/turnstile/reference/content-security-policy/
+# Limits: 100 rules, 2,000 characters per line.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), browsing-topics=()

@@ -1,0 +1,96 @@
+/* ---------- Favourites (stars, saved on this device) ---------- */
+.fav-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.fav-btn:hover {
+  color: var(--st-low);
+  background: var(--surface-2);
+}
+
+.fav-btn[aria-pressed='true'],
+.fav-chip[aria-pressed='true'] {
+  color: var(--st-low);
+}
+
+.fav-btn[aria-pressed='true'] svg,
+.fav-chip[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+
+.fav-chip[aria-pressed='true'] {
+  background: var(--st-low-tint);
+  border-color: var(--st-low);
+  color: var(--st-low-ink);
+}
+
+.fav-chip .icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Phones: tighter quick filters (Favourites, Filters). */
+@media (max-width: 420px) {
+  .quick-row .chip {
+    padding: 0 12px;
+  }
+}
+
+/* On the rise: blue like the water, with an arrow. */
+.rise-arrow {
+  font-weight: 700;
+  color: var(--loch);
+}
+
+.rise-chip[aria-pressed='true'] {
+  background: var(--loch-tint);
+  border-color: var(--loch);
+  color: var(--loch);
+}
+
+.river-item {
+  display: flex;
+  align-items: center;
+}
+
+.river-item > .river-row {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (hover: hover) {
+  .river-item:hover {
+    background: var(--surface-2);
+  }
+}
+
+.fav-row {
+  margin-right: 6px;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.title-row .river-title {
+  min-width: 0;
+}
+
+.fav-title svg {
+  width: 26px;
+  height: 26px;
+}
+

@@ -1,0 +1,60 @@
+/* ---------- About / prose ---------- */
+.prose {
+  max-width: 760px;
+  padding-top: 24px;
+}
+
+.prose h1 {
+  margin-bottom: 12px;
+}
+
+.prose h2 {
+  margin: 32px 0 10px;
+}
+
+.prose p,
+.prose ul,
+.prose dl {
+  margin: 0 0 12px;
+  max-width: 68ch;
+}
+
+.prose .lede {
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+.status-key {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.status-key li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.status-key .pill {
+  min-width: 108px;
+  flex: none;
+}
+
+.basis-list dt {
+  font-weight: 700;
+  margin-top: 10px;
+}
+
+.basis-list dd {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+}
+
+.sources {
+  padding-left: 1.1em;
+  display: grid;
+  gap: 10px;
+}
+

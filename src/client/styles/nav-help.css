@@ -1,0 +1,30 @@
+/* Narrow screens: About is a "?" in a ring after the main tabs. */
+.nav-short.nav-help {
+  display: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (max-width: 520px) {
+  .nav-short.nav-help {
+    display: inline-grid;
+  }
+}
+
+@media (max-width: 420px) {
+  .nav-link {
+    padding: 0 4px;
+    font-size: 0.95rem;
+  }
+
+  .header-inner {
+    gap: 4px;
+  }
+}
+

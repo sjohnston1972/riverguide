@@ -1,0 +1,150 @@
+/* ---------- Map view ---------- */
+.map-canvas {
+  height: calc(100dvh - var(--header-h) - 190px);
+  min-height: 380px;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.map-loading {
+  padding: 16px;
+}
+
+.map-legend {
+  background: var(--surface);
+  color: var(--ink);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  font-size: 0.82rem;
+  line-height: 1.3;
+  display: grid;
+  gap: 4px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.legend-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--marker-ring);
+  box-shadow: 0 0 0 1px var(--rule-strong);
+}
+
+.dot-runnable {
+  background: var(--st-runnable);
+}
+.dot-low {
+  background: var(--st-low);
+}
+.dot-high {
+  background: var(--st-high);
+}
+.dot-unknown {
+  background: var(--st-unknown);
+}
+.dot-approx {
+  background: transparent;
+  border: 2px dashed var(--ink-2);
+  box-shadow: none;
+}
+
+.map-popup {
+  display: grid;
+  gap: 4px;
+  min-width: 180px;
+}
+
+.popup-name {
+  font: 700 1.1rem/1.2 var(--font-display);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.popup-meta,
+.popup-approx {
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.popup-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.popup-link {
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+/* Doubled class: Leaflet's own CSS loads later (lazily) and would otherwise win. */
+.leaflet-container.leaflet-container {
+  font: inherit;
+  background: var(--surface-2);
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip,
+.leaflet-tooltip {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.leaflet-container a.leaflet-popup-close-button {
+  width: 32px;
+  height: 32px;
+  font-size: 22px;
+  line-height: 30px;
+}
+
+.leaflet-control-attribution {
+  font-size: 11px;
+}
+
+/* Dark map tiles. The filter goes on each tile, not the whole tile pane:
+   filtering the pane makes the browser re-filter the moving layer on every
+   frame while dragging, which flickers. */
+:root[data-theme='dark'] .leaflet-tile {
+  filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.88) saturate(0.6);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .leaflet-tile {
+    filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.88) saturate(0.6);
+  }
+}
+
+
+:root[data-theme='dark'] .leaflet-control-attribution,
+:root[data-theme='dark'] .leaflet-bar a {
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .leaflet-control-attribution,
+  :root:not([data-theme='light']) .leaflet-bar a {
+    background: var(--surface);
+    color: var(--ink-2);
+  }
+}
+
+.leaflet-control-attribution a {
+  color: var(--loch);
+}
+

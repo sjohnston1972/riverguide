@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>River Guide: Scottish river levels for paddlers</title>
-    <meta name="description" content="Which Scottish whitewater rivers are running now: live SEPA gauge levels, paddling bands, rain forecasts and maps for 232 sections." />
+    <meta name="description" content="Which Scottish whitewater rivers are running now: live SEPA gauge levels, paddling bands, rain forecasts and maps for over 260 sections." />
     <meta name="theme-color" content="#eef3f1" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" media="(prefers-color-scheme: light)" />
@@ -15,13 +15,8 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href="/fonts/barlow-semi-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/barlow-semi-condensed-600-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <script>
-      // Apply a saved theme before first paint.
-      try {
-        var t = localStorage.getItem('rg-theme');
-        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-      } catch (e) {}
-    </script>
+    <!-- Apply a saved theme before first paint (blocking on purpose; external for the CSP). -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root">

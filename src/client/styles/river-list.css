@@ -1,0 +1,261 @@
+/* ---------- Rivers list ---------- */
+.overview {
+  padding: 16px 0 8px;
+}
+
+.headline {
+  max-width: 20ch;
+}
+
+.headline-sub {
+  margin: 0;
+  color: var(--ink-2);
+  max-width: 60ch;
+}
+
+/* "Couldn't refresh; showing levels from 14:32" */
+.headline-sub-warn {
+  color: var(--st-low-ink);
+}
+
+.list-layout {
+  display: grid;
+  gap: 16px;
+}
+
+.filters {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.search-wrap {
+  position: relative;
+}
+
+.search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+.search-input {
+  padding-left: 42px;
+  min-height: 50px;
+  font-size: 1.05rem;
+}
+
+.quick-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.filter-panel {
+  display: none;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
+
+.filter-panel.open {
+  display: grid;
+}
+
+/* Running now / On the rise, inside the filter panel. */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.clear-filters {
+  justify-self: start;
+}
+
+/* Clear on the left, Done on the right. */
+.filter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.filter-done {
+  min-width: 7rem;
+  margin-left: auto;
+}
+
+/* The desktop sidebar is always open: no Done. */
+@media (min-width: 900px) {
+  .filter-done {
+    display: none;
+  }
+}
+
+.results-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.result-count {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  flex: none;
+}
+
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 0.92rem;
+  text-decoration: none;
+}
+
+.seg:hover {
+  color: var(--ink);
+}
+
+.seg[aria-current='page'],
+.seg[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.river-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.river-list li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.river-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 68px;
+  padding: 12px 14px 12px 20px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+/* The water-line: a status-coloured edge down each row. */
+.river-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: var(--st-unknown);
+  opacity: 0.5;
+}
+
+.river-row.st-runnable::before {
+  background: var(--st-runnable);
+  opacity: 1;
+}
+
+.river-row.st-low::before {
+  background: repeating-linear-gradient(180deg, var(--st-low) 0 6px, transparent 6px 9px);
+  opacity: 1;
+}
+
+.river-row.st-high::before {
+  background: var(--st-high);
+  opacity: 1;
+}
+
+/* Hover only with a real pointer: on touch screens a tapped tile would keep the shade ("sticky hover"). */
+@media (hover: hover) {
+  .river-row:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+}
+
+.row-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.row-name {
+  font: 600 1.15rem/1.2 var(--font-display);
+  /* Break inside a word only when it can't fit on a line at all ('anywhere' let the grid squeeze the name column). */
+  overflow-wrap: break-word;
+}
+
+.row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 0;
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+
+.row-side {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.row-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.row-side .lvl {
+  font-size: 1.05rem;
+}
+
+.row-tomorrow:empty {
+  display: none;
+}
+
+.tomorrow-short {
+  display: none;
+}
+

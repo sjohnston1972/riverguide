@@ -1,0 +1,175 @@
+/* ---------- Wide screens: more room to breathe (phones and tablets are unchanged) ---------- */
+@media (min-width: 1100px) {
+  :root {
+    --header-h: 72px;
+  }
+
+  .brand img {
+    width: 40px;
+    height: 40px;
+  }
+
+  body {
+    line-height: 1.6;
+  }
+
+  .wrap {
+    max-width: 1360px;
+    padding: 0 48px;
+  }
+
+  .site-main {
+    padding-bottom: 80px;
+  }
+
+  .site-footer {
+    padding: 36px 0 48px;
+  }
+
+  /* River list */
+  .overview {
+    padding: 32px 0 16px;
+  }
+
+  .list-layout {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 56px;
+  }
+
+  .filters {
+    gap: 14px;
+    top: calc(var(--header-h) + 28px);
+  }
+
+  .river-row {
+    min-height: 80px;
+    padding: 18px 22px 18px 28px;
+    gap: 24px;
+  }
+
+  /* River page */
+  .river-head {
+    padding: 40px 0 40px;
+    gap: 10px;
+  }
+
+  .river-grid {
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 36px 56px;
+  }
+
+  .col-now,
+  .col-mid,
+  .col-side {
+    gap: 36px;
+  }
+
+  .now-card > .status-hero {
+    --hero-py: 24px;
+    --hero-px: 32px;
+  }
+
+  .now-body {
+    gap: 20px;
+    padding: 24px 32px 28px;
+  }
+
+  .gauge-panel {
+    gap: 16px;
+  }
+
+  .gauge-facts {
+    gap: 8px 20px;
+  }
+
+  .now-graph {
+    padding-top: 20px;
+  }
+
+  .community {
+    gap: 16px;
+    padding: 24px 32px 28px;
+  }
+
+  .report {
+    padding: 14px 0;
+  }
+
+  .block {
+    gap: 16px;
+  }
+
+  /* About */
+  .prose {
+    padding-top: 56px;
+  }
+
+  .prose h2 {
+    margin: 48px 0 14px;
+  }
+
+  .prose p,
+  .prose ul,
+  .prose dl {
+    margin-bottom: 16px;
+  }
+}
+
+/* Paddler step ladder under the band bar: colour, name, starting level; current step highlighted. */
+.bandbar-wrap {
+  display: grid;
+  gap: 14px;
+}
+
+.step-ladder {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.step-chip {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 10px 10px 9px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-top: 6px solid var(--step);
+  border-radius: var(--radius-sm);
+}
+
+.step-chip-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.step-chip-range {
+  white-space: nowrap;
+  font-size: 0.88rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-chip[aria-current='true'] {
+  border-color: var(--ink);
+  border-top-color: var(--step);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.step-chip-now {
+  position: absolute;
+  top: -12px;
+  right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+

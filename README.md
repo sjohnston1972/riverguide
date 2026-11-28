@@ -14,7 +14,7 @@ Which Scottish whitewater rivers are likely to be running, from live SEPA gauges
 - **Community reports.** "Paddled it?" on each river page: how it was, at what time, with votes and flags. Enough reports set a community band.
 - **Favourites**, light and dark themes, and an installable app that still opens offline with the last levels seen (`public/sw.js`, `public/manifest.webmanifest`).
 - **Feedback and bugs form** on the About page, raised as issues in a private GitHub repo.
-- **Chat assistant** (Claude Haiku 4.5, streaming with tool use over the same data as the pages). **Switched off** on the live site (`CHAT_ENABLED="false"`); the code and its guardrails are kept.
+- **Chat assistant** (Claude Haiku 5.5, streaming with tool use over the same data as the pages). **Switched off** on the live site (`CHAT_ENABLED="false"`); the code and its guardrails are kept.
 
 It is honest about uncertainty: every band says where it came from (set manually, community, paddler levels or an estimate), and the site works fully without the assistant.
 
@@ -25,14 +25,16 @@ Browser (Vite, vanilla TS, Leaflet, uPlot; service worker for offline)
    │  /api/*                           static assets (SPA)
    ▼
 Cloudflare Worker (Hono) ── D1 "riverguide"
-   │   ├─ Cron */15        one bulk SEPA KiWIS pass: levels, SEPA trends, hourly rain → outlooks; purges the list cache
+   │   ├─ Cron */15        one bulk SEPA KiWIS pass: levels, SEPA trends, hourly rain → outlooks; purges its data centre's list cache
    │   ├─ Cron 03:00       gauge metadata and typical ranges, dam release schedule, prune chat usage
    │   ├─ Cron 07:15 UK    outlook learning: snapshot, check against SEPA daily peaks, re-learn corrections
    │   ├─ SEPA level history (edge-cached), Open-Meteo weather and rain (edge-cached)
    │   ├─ /api/feedback ── GitHub Issues API (private repo)
    │   └─ /api/chat ── Anthropic Messages API → SSE (off)
-   └─ Section list and pages served from the edge cache, purged when levels, reports or releases change
+   └─ Section list and pages served from the edge cache (list 300 s, page 120 s)
 ```
+
+The edge cache (Cache API, `edgecache.ts`) is per data centre. A change to levels, reports or releases purges only the data centre that made it (for the 15-minute poll, the one the cron ran in); every other data centre catches up when its copy expires, within 5 minutes for the list and 2 for a section page.
 
 The 07:15 job is scheduled at both 06:15 and 07:15 UTC (`15 6,7 * * *`) and only the run that is 07:15 in the UK does the work, so it follows BST and GMT.
 
@@ -41,7 +43,7 @@ The 07:15 job is scheduled at both 06:15 and 07:15 UTC (`15 6,7 * * *`) and only
 | `src/worker/` | Worker: routes and crons (`index.ts`), D1 to API objects (`data.ts`), SEPA polling (`poll.ts`), outlooks (`outlook.ts`), outlook learning (`learning.ts`), community reports (`community.ts`), dam releases (`freshets.ts`, `schedules.ts`), weather and rain (`weather.ts`), edge cache (`edgecache.ts`), feedback (`feedback.ts`), chat guardrails (`guard.ts`) and chat (`chat/`) |
 | `src/shared/` | Code shared by the Worker, browser and scripts: API types, SEPA client, status rules, level-duration curves, outlook models and learning, community bands, tides, freshet spreadsheet reader, OS grid → WGS84 |
 | `src/client/`, `index.html` | Browser app: pages (`pages/`), gauge board, graph, sparkline, rain chart, map, filters |
-| `public/` | Icons, fonts, web manifest, service worker |
+| `public/` | Icons, fonts, web manifest, service worker, the pre-paint theme script (`theme-init.js`) and the security headers for static assets (`_headers`: CSP and friends; update its CSP when the browser starts loading from a new origin) |
 | `scripts/` | Offline data pipeline and reports (below) |
 | `migrations/` | D1 schema (0001–0013) |
 | `test/` | Vitest unit and Worker tests |

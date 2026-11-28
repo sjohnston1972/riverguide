@@ -106,8 +106,18 @@ export async function pruneChatUsage(db: D1Database, now = new Date()): Promise<
   return r.meta.changes ?? 0;
 }
 
-/** Claude Haiku 4.5 list prices, in microdollars per token. */
-const PRICE = { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 };
+/**
+ * Claude Haiku 5.5 list prices, in nanodollars per token (1000 = $1 per MTok),
+ * kept as integers so the sum is exact; 5-minute cache writes. Haiku 5.5 has two
+ * rate cards: a request whose prompt (input + cache writes + cache reads) is over
+ * 100,000 tokens pays the higher one.
+ * Source: https://platform.claude.com/docs/en/about-claude/pricing
+ */
+const PRICE = {
+  standard: { input: 100, output: 500, cacheWrite: 125, cacheRead: 10 },
+  longPrompt: { input: 500, output: 2500, cacheWrite: 625, cacheRead: 50 },
+};
+const LONG_PROMPT_TOKENS = 100_000;
 
 export interface Usage {
   input_tokens: number;
@@ -117,12 +127,11 @@ export interface Usage {
 }
 
 export function costMicrodollars(u: Usage): number {
-  return Math.ceil(
-    u.input_tokens * PRICE.input +
-      u.output_tokens * PRICE.output +
-      (u.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite +
-      (u.cache_read_input_tokens ?? 0) * PRICE.cacheRead,
-  );
+  const cacheWrite = u.cache_creation_input_tokens ?? 0;
+  const cacheRead = u.cache_read_input_tokens ?? 0;
+  const p = u.input_tokens + cacheWrite + cacheRead > LONG_PROMPT_TOKENS ? PRICE.longPrompt : PRICE.standard;
+  const nanodollars = u.input_tokens * p.input + u.output_tokens * p.output + cacheWrite * p.cacheWrite + cacheRead * p.cacheRead;
+  return Math.ceil(nanodollars / 1000);
 }
 
 export async function spentToday(db: D1Database): Promise<number> {

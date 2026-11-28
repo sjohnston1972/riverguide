@@ -1,0 +1,310 @@
+/* Weather */
+.rain-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.rain-stat {
+  display: grid;
+  gap: 0;
+  padding: 12px;
+}
+
+.rain-stat + .rain-stat {
+  border-left: 1px solid var(--rule);
+}
+
+.rain-num {
+  font: 700 1.6rem/1.1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.rain-num small {
+  font-size: 0.6em;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.rain-label {
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
+.strip-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+
+
+
+
+
+/* Hourly rain chart: summary, labelled mm/h scale, 6-hourly times, intensity colours. */
+.rain-chart {
+  display: grid;
+  gap: 10px;
+}
+
+.rc-summary {
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.rc-plot {
+  position: relative;
+  height: 96px;
+  margin: 4px 0 24px 52px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.rc-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--rule-strong);
+}
+
+.rc-y {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: -0.65em;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+}
+
+.rc-bar {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+}
+
+.rc-bar.rc-tick {
+  box-shadow: -1px 0 0 color-mix(in srgb, var(--rule-strong) 60%, transparent);
+}
+
+.rc-bar.rc-day {
+  box-shadow: -1px 0 0 var(--ink-3);
+}
+
+.rc-fill {
+  display: block;
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+}
+
+.rc-slight { background: color-mix(in srgb, var(--loch) 45%, var(--surface)); }
+.rc-moderate { background: var(--loch); }
+.rc-heavy { background: var(--st-high); }
+
+.rc-x {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-bar:first-child .rc-x {
+  transform: none;
+}
+
+.rc-x-day {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.rc-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.rc-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rc-sw {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+/* Weather: the sky and temperature now, then a card for each of three days. */
+.weather {
+  container-type: inline-size;
+}
+
+.weather > div:has(> .wx-top) {
+  display: grid;
+  gap: 10px;
+}
+
+/* The sky now and the day cards: stacked, or side by side in a wide tile. */
+.wx-top {
+  display: grid;
+  gap: 8px;
+}
+
+@container (min-width: 480px) {
+  .wx-top {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+
+  .wx-top .wx-now {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .wx-top .wx-now-words {
+    margin: 4px 0 0;
+  }
+}
+
+.wx-now {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wx-now-icon img {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: -12px -4px -12px -12px;
+}
+
+.wx-now-temp {
+  margin: 0;
+  font: 700 3.4rem/0.9 var(--font-display);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-now-temp span {
+  position: relative;
+  top: 0.25em;
+  margin-left: 2px;
+  font-size: 0.42em;
+  vertical-align: top;
+}
+
+.wx-now-words {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 0 8px;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+}
+
+.wx-now-words b {
+  font: 700 1.05rem/1.1 var(--font-display);
+  color: var(--ink);
+}
+
+/* Today and the next two days. */
+.wx-days {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.wx-day {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  padding: 8px 6px 10px;
+  text-align: center;
+}
+
+.wx-day + .wx-day {
+  border-left: 1px solid var(--rule);
+}
+
+.wx-day h3 {
+  margin: 0;
+  font: 700 0.95rem/1.2 var(--font-display);
+}
+
+.wx-day-icon img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: -4px 0 -6px;
+}
+
+.wx-hl {
+  margin: 0;
+  font: 700 1.2rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-hl span {
+  color: var(--ink-3);
+  font-size: 0.8em;
+}
+
+.wx-mm {
+  margin: 4px 0 0;
+  font: 700 0.95rem/1 var(--font-display);
+  color: var(--loch);
+}
+
+.wx-mm small {
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.wx-past {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+}
+
+.wx-past b {
+  color: var(--ink);
+}
+
+.wx-line {
+  font-size: 0.95rem;
+}
+
+.source {
+  font-size: 0.8rem;
+}
+

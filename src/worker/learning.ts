@@ -3,9 +3,10 @@
 // re-learn each gauge's corrections (the method is in shared/learning.ts).
 // About 3 SEPA requests and a few hundred D1 writes a day.
 
-import { type ForecastModel, predictLevels } from '../shared/forecast.ts';
+import { type ForecastModel, predictOutlook } from '../shared/forecast.ts';
 import { parseJson } from '../shared/json.ts';
 import { type CheckedDay, learnOutlook, type LearnedOutlook, MIN_TRAIN, WINDOW } from '../shared/learning.ts';
+import { type StoredRecent, waterDayPeaks } from '../shared/recent.ts';
 import { fetchDayMaxIds, fetchSeriesValues } from '../shared/sepa.ts';
 import { dayChange, isStale, ukToday } from '../shared/status.ts';
 import type { GaugeOutlook } from '../shared/types.ts';
@@ -32,6 +33,7 @@ export interface SnapshotGaugeRow {
   forecast_model: string | null;
   rain: string | null;
   outlook: string | null;
+  recent?: string | null;
 }
 
 export interface Snapshot {
@@ -61,7 +63,8 @@ export function snapshotOf(row: SnapshotGaugeRow, now: Date): Snapshot | null {
   const model = parseJson<ForecastModel>(row.forecast_model);
   const dc = dayChange(row.level, row.level_at, row.level_day_ago, row.level_day_ago_at);
   // The raw model, even where the site shows a direction only, so a demoted gauge can show it has recovered.
-  const p = model?.usable && model.levels ? predictLevels(model, row.level, rain, dc ?? 0) : null;
+  const peaks = waterDayPeaks(parseJson<StoredRecent>(row.recent ?? null), today);
+  const p = model?.usable && model.levels ? predictOutlook(model, row.level, rain, dc ?? 0, peaks) : null;
   const shown = parseJson<GaugeOutlook>(row.outlook);
   return {
     station_no: row.station_no,
@@ -90,7 +93,7 @@ async function inChunks(db: D1Database, stmts: D1PreparedStatement[]): Promise<v
 /** Save today's outlooks (once per day), and record yesterday's rain against the snapshots it belongs to. */
 export async function takeSnapshots(db: D1Database, now: Date): Promise<number> {
   const { results } = await db
-    .prepare('SELECT station_no, level, level_at, level_day_ago, level_day_ago_at, forecast_model, rain, outlook FROM gauges WHERE forecast_model IS NOT NULL')
+    .prepare('SELECT station_no, level, level_at, level_day_ago, level_day_ago_at, forecast_model, rain, outlook, recent FROM gauges WHERE forecast_model IS NOT NULL')
     .all<SnapshotGaugeRow>();
   const today = ukToday(now);
   const stmts: D1PreparedStatement[] = [];

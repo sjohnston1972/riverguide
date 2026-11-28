@@ -1,0 +1,104 @@
+/* ---------- Level outlook ---------- */
+.outlook {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.outlook-arrow {
+  font: 700 1.3rem/1 var(--font-display);
+}
+
+.outlook-rise .outlook-arrow { color: var(--st-high); }
+.outlook-fall .outlook-arrow { color: var(--loch); }
+.outlook-steady .outlook-arrow { color: var(--ink-3); }
+
+.outlook-note {
+  color: var(--ink-2);
+  font-size: 0.88rem;
+}
+
+.tomorrow-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--rule-strong);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hero-pills .tomorrow-tag {
+  font-size: 0.95rem;
+  background: var(--surface);
+}
+
+/* Tomorrow on the band bar: likely range and a dashed marker. */
+
+.bb-fc-marker {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 0;
+  border-left: 2px dotted var(--ink);
+}
+
+/* Legend: a short dotted line, like the tomorrow marker. */
+.bb-fc-swatch {
+  height: 0;
+  border-top: 2px dotted var(--ink);
+  border-radius: 0;
+}
+
+.step-chip-next {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px dashed var(--ink);
+}
+
+@media (min-width: 600px) {
+  .step-chip-now.step-chip-next {
+    top: auto;
+    bottom: -11px;
+  }
+}
+
+/* Narrow screens: let row tags wrap and keep grid/flex children from forcing
+   the page wider than the viewport (min-width: auto would use their content width). */
+.list-layout > *,
+.river-row > *,
+.row-side {
+  min-width: 0;
+}
+
+/* Phones: name and meta get the full width; status, step and level go on a line beneath,
+   with the level at the right edge so the levels still read as a column. */
+@media (max-width: 599px) {
+  .river-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .row-side {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  .row-status {
+    justify-content: flex-start;
+  }
+
+  .row-side .lvl {
+    margin-left: auto;
+  }
+}
+

@@ -1,4 +1,5 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { STALE_AFTER_MS } from '../shared/status.ts';
 import type { PublicConfig } from '../shared/types.ts';
 import { UpstreamError } from '../shared/upstream.ts';
@@ -36,6 +37,18 @@ app.use('*', async (c, next) => {
   configureSepa(c.env);
   await next();
 });
+
+/**
+ * Request body caps, checked before any handler parses JSON. Chat is the largest legitimate body: the
+ * client sends at most 30 turns of up to 4,000 chars (and only the last 12 are used). Everything else
+ * is far smaller; feedback, the largest, is up to 8,000 chars, so 32 KB leaves room for multi-byte text.
+ */
+const CHAT_MAX_BODY = 512 * 1024;
+const API_MAX_BODY = 32 * 1024;
+const tooLarge = (c: Context<HonoEnv>) => c.json({ error: 'too_large', message: 'That request is too large.' }, 413);
+const chatBodyLimit = bodyLimit({ maxSize: CHAT_MAX_BODY, onError: tooLarge });
+const apiBodyLimit = bodyLimit({ maxSize: API_MAX_BODY, onError: tooLarge });
+app.use('/api/*', (c, next) => (c.req.path === '/api/chat' ? chatBodyLimit : apiBodyLimit)(c, next));
 
 app.onError((err, c) => {
   console.error(err);
@@ -103,8 +116,10 @@ app.get('/api/gauges/:no/history', async (c) => {
   if (!HISTORY_PERIODS.includes(period)) return c.json({ error: 'Bad period' }, 400);
   const g = await getGauge(c.env.DB, c.req.param('no'));
   if (!g) return c.json({ error: 'Not found' }, 404);
-  c.header('cache-control', 'public, max-age=300');
-  return c.json(await levelHistory(g.station_no, g.ts_id, period, c.executionCtx as ExecutionContext));
+  const history = await levelHistory(g.station_no, g.ts_id, period, c.executionCtx as ExecutionContext);
+  // The outage fallback is re-checked with SEPA every 2 minutes (poll.ts), so browsers mustn't hold it for longer.
+  c.header('cache-control', `public, max-age=${history.unavailable ? 60 : 300}`);
+  return c.json(history);
 });
 
 app.get('/api/gauges/:no/rain', async (c) => {

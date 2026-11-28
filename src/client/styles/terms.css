@@ -1,0 +1,91 @@
+/* Terms of use: a dialog on a first visit, until accepted. */
+.terms {
+  width: min(34rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.terms::backdrop {
+  /* A dark scrim in both themes. */
+  background: rgba(5, 12, 15, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.terms-form {
+  display: grid;
+  gap: 14px;
+  padding: 22px 24px 24px;
+}
+
+.terms-form h2 {
+  font-size: 1.5rem;
+}
+
+.terms-body {
+  display: grid;
+  gap: 10px;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.terms-body ul,
+.about-terms ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.terms-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.terms-tick input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--loch);
+}
+
+.terms-go {
+  justify-self: end;
+  min-width: 9rem;
+}
+
+.terms-go:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 599px) {
+  .terms-form {
+    padding: 18px 16px 18px;
+  }
+
+  .terms-form h2 {
+    font-size: 1.3rem;
+  }
+
+  .terms-body {
+    font-size: 0.9rem;
+  }
+
+  .terms-go {
+    justify-self: stretch;
+  }
+}
+

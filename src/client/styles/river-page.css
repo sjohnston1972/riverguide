@@ -1,0 +1,435 @@
+/* ---------- River page ---------- */
+.river-head {
+  padding: 16px 0 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  margin-left: -6px;
+  color: var(--ink-2);
+  text-decoration: none;
+  font-weight: 600;
+  justify-self: start;
+}
+
+
+.river-sub {
+  color: var(--ink-2);
+  font-size: 1.05rem;
+}
+
+.river-source {
+  font-size: 0.85rem;
+}
+
+.river-grid {
+  display: grid;
+  gap: 20px;
+}
+
+.col-now,
+.col-mid,
+.col-side {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+}
+
+/* Wraps the reports and side columns; only the one-screen layout gives it a box. */
+.col-tiles {
+  display: contents;
+}
+
+.status-hero {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--st-unknown-tint);
+  border: 1px solid color-mix(in srgb, var(--st-unknown) 40%, transparent);
+}
+
+.status-hero.st-runnable {
+  background: var(--st-runnable-tint);
+  border-color: color-mix(in srgb, var(--st-runnable) 45%, transparent);
+}
+
+.status-hero.st-low {
+  background: var(--st-low-tint);
+  border-color: color-mix(in srgb, var(--st-low) 45%, transparent);
+}
+
+.status-hero.st-high {
+  background: var(--st-high-tint);
+  border-color: color-mix(in srgb, var(--st-high) 45%, transparent);
+}
+
+.status-hero .pill {
+  background: var(--surface);
+}
+
+.hero-top {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.hero-basis {
+  color: var(--ink-2);
+  font-size: 0.95rem;
+}
+
+.hero-reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+
+.hero-reading .lvl {
+  font-size: 2.6rem;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.hero-gauge {
+  font-weight: 600;
+}
+
+.hero-time {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  flex-basis: 100%;
+}
+
+.stale {
+  color: var(--st-high-ink);
+  font-weight: 600;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Now card: status header + gauge tabs + selected gauge + level history. */
+.now-card {
+  display: grid;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.now-card > .status-hero {
+  --hero-py: 14px;
+  --hero-px: 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 14px;
+  padding: var(--hero-py) var(--hero-px);
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+}
+
+.now-body {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  min-width: 0;
+}
+
+.gauge-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px 2px;
+}
+
+.gauge-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.gauge-tab {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 4px;
+  min-height: 44px;
+  padding: 7px 12px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+
+.gauge-tab:hover {
+  border-color: var(--rule-strong);
+}
+
+.gauge-tab[aria-selected='true'] {
+  background: var(--surface);
+  border-color: var(--loch);
+  box-shadow: inset 0 0 0 1px var(--loch);
+}
+
+.gauge-tab-name {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.gauge-tab-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gauge-panel .hero-reading .lvl {
+  font-size: 2.2rem;
+}
+
+.gauge-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.gauge-facts dt {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.gauge-facts dd {
+  margin: 0;
+}
+
+.now-graph {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.now-graph-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.now-graph-head h2 {
+  font-size: 1.05rem;
+}
+
+.now-graph .graph-area {
+  min-height: 200px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ask-short {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .ask-long {
+    display: none;
+  }
+
+  .ask-short {
+    display: inline;
+  }
+
+}
+
+@media (max-width: 899px) {
+  .river-head {
+    padding: 8px 0 14px;
+  }
+
+  .river-grid,
+  .col-now,
+  .col-mid,
+  .col-side {
+    gap: 16px;
+  }
+
+  .mini-map {
+    height: 180px;
+  }
+}
+
+.block {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.block-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+
+
+
+
+
+
+.reading-time {
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+
+.reading-time.stale {
+  color: var(--st-high-ink);
+}
+
+
+
+.reason {
+  font-size: 0.95rem;
+}
+
+
+/* The gauge board: band bar. */
+.bandbar {
+  padding-top: 26px;
+  margin: 2px 0 4px;
+}
+
+.bb-track {
+  position: relative;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+
+.bb-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.bb-low {
+  background: repeating-linear-gradient(135deg, var(--st-low-tint) 0 6px, color-mix(in srgb, var(--st-low) 30%, var(--st-low-tint)) 6px 8px);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.bb-run {
+  background: color-mix(in srgb, var(--st-runnable) 55%, var(--surface));
+}
+
+.bb-high {
+  background: color-mix(in srgb, var(--st-high) 45%, var(--surface));
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.bb-typical {
+  position: absolute;
+  bottom: -9px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ink-3);
+}
+
+.bb-marker {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--ink);
+  border-radius: 2px;
+}
+
+
+.bb-scale {
+  position: relative;
+  height: 24px;
+  margin-top: 12px;
+  font-size: 0.85rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.bb-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.bb-tick::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  height: 4px;
+  width: 1px;
+  background: var(--rule-strong);
+}
+
+.bb-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+
+.bb-key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bb-swatch {
+  width: 22px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.bb-typical-swatch {
+  height: 5px;
+  background: var(--ink-3);
+}
+
+/* Verdict colours for community reports. */
+.v-too_low { background: var(--st-low); }
+.v-scrapy { background: color-mix(in srgb, var(--st-low) 45%, var(--st-runnable)); }
+.v-good { background: var(--st-runnable); }
+.v-pushy { background: color-mix(in srgb, var(--st-high) 45%, var(--st-runnable)); }
+.v-too_high { background: var(--st-high); }
+

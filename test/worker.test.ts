@@ -22,11 +22,18 @@ describe('chat session tokens', () => {
 });
 
 describe('costMicrodollars', () => {
-  it('prices Haiku 4.5 usage including cache reads and writes', () => {
-    expect(costMicrodollars({ input_tokens: 1000, output_tokens: 200 })).toBe(2000);
+  it('prices Haiku 5.5 usage including cache reads and writes', () => {
+    expect(costMicrodollars({ input_tokens: 1000, output_tokens: 200 })).toBe(200);
     expect(
-      costMicrodollars({ input_tokens: 100, output_tokens: 0, cache_creation_input_tokens: 4000, cache_read_input_tokens: 10000 }),
-    ).toBe(100 + 5000 + 1000);
+      costMicrodollars({ input_tokens: 1000, output_tokens: 0, cache_creation_input_tokens: 4000, cache_read_input_tokens: 10000 }),
+    ).toBe(100 + 500 + 100);
+  });
+
+  it('uses the higher Haiku 5.5 rate card once the prompt, cache included, is over 100,000 tokens', () => {
+    expect(costMicrodollars({ input_tokens: 100_000, output_tokens: 1000 })).toBe(10_000 + 500);
+    expect(
+      costMicrodollars({ input_tokens: 1000, output_tokens: 1000, cache_creation_input_tokens: 0, cache_read_input_tokens: 100_000 }),
+    ).toBe(500 + 2500 + 5000);
   });
 });
 

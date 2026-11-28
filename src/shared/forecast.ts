@@ -115,6 +115,39 @@ export function predictLevels(model: ForecastModel, current: number, rain: Daily
   };
 }
 
+/** Rain due today (mm) from which the river is expected to peak higher today than it stands now. */
+export const RAIN_DAY_MM = 5;
+
+/**
+ * A gauge's peaks by SEPA's day, which runs from 09:00 UTC to 09:00 the next morning (the days the
+ * models were fitted to): yesterday's, and today's so far. Null when not known.
+ */
+export interface DayPeaks {
+  yesterday: number | null;
+  today: number | null;
+}
+
+/**
+ * The outlook as shown: `predictLevels`, except on a day with rain still to show in the river.
+ *
+ * The grid expects today's peak, which already includes today's rain. Fed the level from before
+ * the rain it predicts a drop for tomorrow while the river is about to rise. So on a day with
+ * RAIN_DAY_MM or more due, today's peak is estimated first (from yesterday's peak and the rain,
+ * or what has been seen today if higher) and tomorrow is predicted from that. The range also
+ * covers the plain prediction, in case the rain does not arrive. Drier days are left alone: there
+ * the level now is the better guide to today's peak (checked against a month of live outlooks).
+ */
+export function predictOutlook(model: ForecastModel, current: number, rain: DailyRain, delta = 0, peaks: DayPeaks | null = null): LevelOutlook {
+  const plain = predictLevels(model, current, rain, delta);
+  if (peaks?.yesterday == null || rain.today < RAIN_DAY_MM) return plain;
+  const expected = peaks.yesterday + lookupChange(model, peaks.yesterday, rain.yesterday, rain.today, delta)[0];
+  const today = Math.max(current, peaks.today ?? current, expected);
+  if (today <= current) return plain;
+  const p = predictLevels(model, today, rain, today - peaks.yesterday);
+  const cover = (a: LevelPrediction, b: LevelPrediction): LevelPrediction => ({ level: a.level, lo: Math.min(a.lo, b.lo), hi: Math.max(a.hi, b.hi) });
+  return { tomorrow: cover(p.tomorrow, plain.tomorrow), dayAfter: cover(p.dayAfter, plain.dayAfter) };
+}
+
 export type Direction = 'rise' | 'fall' | 'steady';
 
 /** Plain direction: a predicted change of more than 10% of the level (at least 3 cm) counts as a rise or drop. */

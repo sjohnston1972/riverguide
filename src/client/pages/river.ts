@@ -1,32 +1,23 @@
 // River section page.
 
-import { distanceKm } from '../../shared/geo.ts';
-import type { Gauge, GuideText, PlacePoint, SectionDetail, SectionGaugeLink, Weather, WeatherDay, WeatherNow } from '../../shared/types.ts';
+import type { SectionDetail, SectionGaugeLink } from '../../shared/types.ts';
 import { ApiError, api } from '../api.ts';
 import { bandBar } from '../bandbar.ts';
 import { communityPanel } from '../community.ts';
-import { rainChart } from '../rainchart.ts';
 import { rainBetween } from '../rainlayer.ts';
-import { sky, weatherIcon } from '../weathericons.ts';
-import { damReleaseRow, ebbRow, SEPA_FRESHETS_URL } from '../schedule.ts';
 import { errorBox, levelWithTrend, skeletonLines, statusPill, tomorrowTag } from '../components.ts';
 import { gaugeBoard } from '../gaugeboard.ts';
-import { clear, h, icon, safeUrl } from '../dom.ts';
+import { clear, h, icon } from '../dom.ts';
 import { favButton, setFavouriteName } from '../favourites.ts';
 import { lastListHref } from '../filters.ts';
 import type { LevelGraph } from '../graph.ts';
 import { ICONS } from '../icons.ts';
 import {
   basisWording,
-  characterLabel,
   clockTime,
   formatLevel,
-  gradeLabel,
-  OUTLOOK_ARROW,
-  OUTLOOK_WORDS,
   RELATION_LABEL,
   relativeTime,
-  STATUS_LABEL,
   STEP_LABEL,
   TREND_ARROW,
   TREND_LABEL,
@@ -34,6 +25,13 @@ import {
   WTW_URL,
 } from '../labels.ts';
 import type { AppCtx, Page } from '../main.ts';
+import { guideSection, nearbySection, type Place, placeItem } from './river/access.ts';
+import { detailsStrip, sectionDetails } from './river/details.ts';
+import { daysText, outlookLine } from './river/gauge.ts';
+import { MIN_ZOOM, ONE_SCREEN, PANELS, PHONE } from './river/layout.ts';
+import { calibrationLink, graphLink, wtwLink } from './river/links.ts';
+import { releasesSection } from './river/releases.ts';
+import { weatherBody } from './river/weather.ts';
 
 /** The API's plain message when SEPA or Open-Meteo is down ("SEPA isn't responding just now..."). */
 const upstreamMessage = (e: unknown): string | null => (e instanceof ApiError && e.code === 'upstream' ? e.message : null);
@@ -44,24 +42,6 @@ const PERIODS: [string, string][] = [
   ['P30D', '30 days'],
 ];
 const PERIOD_DAYS: Record<string, number> = { P2D: 2, P7D: 7, P30D: 30 };
-const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' });
-
-type Place = PlacePoint & { precision?: string };
-
-/** Phones: one screen led by the gauge board, the rest on swipeable panels (styles.css, .river-phone). */
-const PHONE = window.matchMedia('(max-width: 599px)');
-const PANELS = [
-  ['scale', 'Scale', ICONS.gauge],
-  ['level', 'Level', ICONS.trend],
-  ['weather', 'Weather', ICONS.rain],
-  ['access', 'Access', ICONS.map],
-  ['reports', 'Reports', ICONS.people],
-] as const;
-
-/** The one-screen desktop layout's media query; keep in step with styles.css (.river-dash). */
-const ONE_SCREEN = window.matchMedia('(min-width: 1280px) and (min-height: 720px)');
-/** Smallest scale the one-screen layout shrinks to; below it the page scrolls instead. */
-const MIN_ZOOM = 0.7;
 
 export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): Page {
   const abort = new AbortController();
@@ -491,149 +471,6 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     return out;
   }
 
-  /** Where this gauge is heading: a predicted level and range (model) or just a direction (trend). */
-  function outlookLine(l: SectionGaugeLink): HTMLElement | null {
-    const o = l.gauge.outlook;
-    if (!o) return null;
-    const rain = o.rain_today_mm + o.rain_tomorrow_mm;
-    const rainText = rain < 1 ? 'little rain due today or tomorrow' : `${rain < 10 ? rain.toFixed(1) : Math.round(rain)} mm of rain due today and tomorrow`;
-    const head = h('strong', null, `${OUTLOOK_WORDS[o.direction]}.`);
-    if (o.basis === 'model' && o.tomorrow) {
-      const toLabel = l.step_tomorrow ? `${STEP_LABEL[l.step_tomorrow]} on the paddler scale` : l.status_tomorrow && l.status_tomorrow !== 'unknown' ? STATUS_LABEL[l.status_tomorrow].toLowerCase() : null;
-      const same = l.step_tomorrow ? l.step_tomorrow === l.step : l.status_tomorrow === l.status;
-      const to = toLabel ? (same ? `still ${toLabel}` : `which would make it ${toLabel}`) : null;
-      return h(
-        'p',
-        { class: `outlook outlook-${o.direction}` },
-        h('span', { class: 'outlook-arrow', 'aria-hidden': 'true' }, OUTLOOK_ARROW[o.direction]),
-        h(
-          'span',
-          null,
-          head,
-          // Phones keep the sentence short; wider layouts give the likely range.
-          ` Tomorrow's peak about ${formatLevel(o.tomorrow.level)}${PHONE.matches ? '' : ` (likely ${formatLevel(o.tomorrow.lo)} to ${formatLevel(o.tomorrow.hi)})`}${to ? `, ${to}` : ''}`,
-          o.day_after ? `; the day after about ${formatLevel(o.day_after.level)}` : '',
-          `. ${rainText[0].toUpperCase()}${rainText.slice(1)}. `,
-          h('span', { class: 'outlook-note' }, 'Rough estimate from how this gauge has responded to similar rain before.'),
-        ),
-      );
-    }
-    return h(
-      'p',
-      { class: `outlook outlook-${o.direction}` },
-      h('span', { class: 'outlook-arrow', 'aria-hidden': 'true' }, OUTLOOK_ARROW[o.direction]),
-      h('span', null, head, ` From the current trend, with ${rainText}. `, h('span', { class: 'outlook-note' }, 'No level prediction for this gauge.')),
-    );
-  }
-
-  /** Jumps to the community panel and opens its report form. */
-  function calibrationLink(): HTMLElement {
-    const a = h('a', { href: '#report' }, 'Please help provide calibration data');
-    a.addEventListener('click', (e) => {
-      const panel = document.getElementById('report');
-      if (!panel) return;
-      e.preventDefault();
-      panel.dispatchEvent(new CustomEvent('rg:open-report'));
-      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      panel.focus({ preventScroll: true });
-    });
-    return a;
-  }
-
-  /** " See the calibration graph." linking to Where's the Water's rivermap.org graph for this gauge. */
-  function graphLink(url: string | null): (string | HTMLElement)[] {
-    const href = safeUrl(url);
-    return href ? [' See the ', h('a', { href, target: '_blank', rel: 'noopener' }, 'calibration graph'), '.'] : [];
-  }
-
-  function wtwLink(): HTMLElement {
-    return h('a', { href: WTW_URL, target: '_blank', rel: 'noopener' }, "Where's the Water");
-  }
-
-  // ---- Scheduled releases (dam releases and tidal windows) ----
-  function releasesSection(d: SectionDetail): HTMLElement | null {
-    if (d.dam_schedule) {
-      const sch = d.dam_schedule;
-      return h(
-        'section',
-        { class: 'block releases' },
-        h('div', { class: 'block-head' }, h('h2', null, 'Scheduled releases'), h('a', { href: '/releases' }, 'All dam releases')),
-        sch.releases.length
-          ? h('ul', { class: 'sched-list' }, sch.releases.slice(0, 5).map((r) => damReleaseRow(r)))
-          : h('p', { class: 'muted' }, 'No more releases are scheduled this season.'),
-        h(
-          'p',
-          { class: 'muted' },
-          sch.note ?? `Released from ${sch.dam}.`,
-          sch.includes_compensation ? ' Size is the average flow, including the compensation flow.' : ' Size is the average flow the release adds to the river.',
-        ),
-        h(
-          'p',
-          { class: 'source muted' },
-          'Release schedule: SSE freshet schedule, published by ',
-          h('a', { href: SEPA_FRESHETS_URL, target: '_blank', rel: 'noopener' }, 'SEPA'),
-          '. Times are approximate and releases can be cancelled: check before travelling.',
-        ),
-      );
-    }
-    if (d.tide_ebbs) {
-      const ebbs = d.tide_ebbs.filter((e) => e.daylight).slice(0, 5);
-      return h(
-        'section',
-        { class: 'block releases' },
-        h('div', { class: 'block-head' }, h('h2', null, 'Tides'), h('a', { href: '/falls-of-lora' }, 'Full tide outlook')),
-        ebbs.length
-          ? h('ul', { class: 'sched-list' }, ebbs.map((e) => ebbRow(e)))
-          : h('p', { class: 'muted' }, 'No working daylight ebbs in the next two weeks.'),
-        h('p', { class: 'source muted' }, 'Working ebbs need an Oban tidal range over 3.2 m. Predicted from SEPA’s Oban tide gauge; weather can shift the tide by up to half a metre.'),
-      );
-    }
-    if (!d.releases.length) return null;
-    const fmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
-    return h(
-      'section',
-      { class: 'block releases' },
-      h('h2', null, 'Scheduled releases'),
-      h(
-        'ul',
-        { class: 'release-days' },
-        d.releases.map((day) => h('li', { class: day === today ? 'is-today' : null }, day === today ? 'Today' : fmt.format(new Date(`${day}T12:00:00Z`)))),
-      ),
-      d.release_note ? h('p', { class: 'muted' }, d.release_note) : null,
-      h('p', { class: 'source muted' }, 'Release dates from ', wtwLink(), '. Check with the operator before travelling; releases can be cancelled.'),
-    );
-  }
-
-  function daysText(pct: number): string {
-    if (pct >= 99) return 'over 99%';
-    if (pct <= 0.5) return 'under 1%';
-    return `${pct < 10 ? pct.toFixed(1).replace(/\.0$/, '') : Math.round(pct)}%`;
-  }
-
-  /** Grade, length and character, whichever the section has. */
-  function sectionDetails(d: SectionDetail): [string, string][] {
-    // Consistent spacing: "1(2)" -> "1 (2)", like "3/4 (5)".
-    const grade = d.grade_text ? gradeLabel(d.grade_text).replace(/^Grade\s*/i, '').replace(/\s*\(/g, ' (').trim() : '';
-    const items: [string, string | null][] = [
-      ['Grade', grade || null],
-      ['Length', d.length_text],
-      ['Character', characterLabel(d.character)],
-    ];
-    return items.filter((i): i is [string, string] => !!i[1]);
-  }
-
-  /** Grade, length and character along the bottom edge of the status band. */
-  function detailsStrip(d: SectionDetail): HTMLElement | null {
-    const present = sectionDetails(d);
-    if (!present.length) return null;
-    return h(
-      'dl',
-      { class: 'hero-details' },
-      present.map(([k, v]) => h('div', { class: 'hero-detail' }, h('dt', null, k), h('dd', null, v!))),
-    );
-  }
-
   // ---- Weather ----
   function weatherSection(d: SectionDetail): HTMLElement | null {
     const at = d.lat != null && d.lon != null ? { lat: d.lat, lon: d.lon } : d.put_in;
@@ -698,74 +535,6 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && later(restart), { threshold: 0.5 });
     io.observe(panel);
     cleanups.push(() => (window.clearTimeout(timer), content.disconnect(), screen.disconnect(), io.disconnect()));
-  }
-
-  function weatherBody(w: Weather): Node[] {
-    if (w.now && w.days?.length === 3) return weatherCards(w, w.now, w.days);
-    const stat = (label: string, mm: number) => h('div', { class: 'rain-stat' }, h('span', { class: 'rain-num' }, mm.toFixed(1), h('small', null, ' mm')), h('span', { class: 'rain-label' }, label));
-    const hours = w.hours.slice(0, 48);
-    const out: Node[] = [h('div', { class: 'rain-stats' }, stat('Past 24 h', w.rain_past_24h_mm), stat('Next 24 h', w.rain_next_24h_mm), stat('Next 48 h', w.rain_next_48h_mm))];
-    if (hours.length) {
-      const wind = hours.map((x) => x.wind_kmh);
-      const temp = hours.map((x) => x.temp_c);
-      out.push(
-        h('div', { class: 'rain-strip-wrap' }, h('p', { class: 'strip-label' }, 'Rain, next 48 hours'), rainChart(hours)),
-        h(
-          'p',
-          { class: 'wx-line' },
-          `Wind ${Math.round(Math.min(...wind))} to ${Math.round(Math.max(...wind))} km/h. Temperature ${Math.round(Math.min(...temp))} to ${Math.round(Math.max(...temp))} °C.`,
-        ),
-      );
-    }
-    out.push(h('p', { class: 'source muted' }, 'Forecast from ', h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener' }, 'Open-Meteo'), ' for the section location.'));
-    return out;
-  }
-
-  /** The sky and temperature now, large; a card for each of three days; then the 48-hour rain chart (on phones it takes any spare height). */
-  function weatherCards(w: Weather, now: WeatherNow, days: WeatherDay[]): Node[] {
-    const hours = w.hours.slice(0, 48);
-    const temps = hours.map((x) => x.temp_c);
-    const winds = hours.map((x) => x.wind_kmh);
-    const nowLabel = sky(now.code, now.is_day).label;
-    const dayName = (d: WeatherDay, i: number) => (i === 0 ? 'Today' : WEEKDAY.format(new Date(`${d.date}T12:00:00Z`)));
-    const out: Array<Node | null> = [
-      h(
-        'div',
-        { class: 'wx-top' },
-        h(
-          'div',
-          { class: 'wx-now', role: 'img', 'aria-label': `Now ${Math.round(now.temp_c)} °C, ${nowLabel.toLowerCase()}, wind ${Math.round(now.wind_kmh)} km/h.` },
-          weatherIcon(now.code, now.is_day, 'wx-now-icon'),
-          h('p', { class: 'wx-now-temp', 'aria-hidden': 'true' }, String(Math.round(now.temp_c)), h('span', null, '°C')),
-          h(
-            'p',
-            { class: 'wx-now-words', 'aria-hidden': 'true' },
-            h('b', null, nowLabel),
-            h('span', null, `Wind ${Math.round(now.wind_kmh)} km/h`),
-            temps.length ? h('span', { class: 'wx-range' }, `${Math.round(Math.min(...temps))} to ${Math.round(Math.max(...temps))} °C over the next 48 h`) : null,
-          ),
-        ),
-        h(
-          'ul',
-          { class: 'wx-days' },
-          days.map((d, i) =>
-            h(
-              'li',
-              { class: 'wx-day', 'aria-label': `${dayName(d, i)}: ${sky(d.code).label.toLowerCase()}, high ${Math.round(d.max_c)} °C, low ${Math.round(d.min_c)} °C, ${d.rain_mm.toFixed(1)} mm of rain.` },
-              h('h3', { 'aria-hidden': 'true' }, dayName(d, i)),
-              weatherIcon(d.code, true, 'wx-day-icon'),
-              h('p', { class: 'wx-hl', 'aria-hidden': 'true' }, `${Math.round(d.max_c)}°`, h('span', null, ` ${Math.round(d.min_c)}°`)),
-              h('p', { class: 'wx-mm', 'aria-hidden': 'true' }, d.rain_mm.toFixed(1), h('small', null, ' mm')),
-            ),
-          ),
-        ),
-      ),
-      h('p', { class: 'wx-past' }, h('b', null, `${w.rain_past_24h_mm.toFixed(1)} mm`), ' of rain in the past 24 hours.'),
-      hours.length ? h('div', { class: 'rain-strip-wrap' }, h('p', { class: 'strip-label' }, 'Rain, next 48 hours'), rainChart(hours)) : null,
-      winds.length ? h('p', { class: 'wx-line' }, `Wind ${Math.round(Math.min(...winds))} to ${Math.round(Math.max(...winds))} km/h.`) : null,
-      h('p', { class: 'source muted' }, 'Forecast from ', h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener' }, 'Open-Meteo'), ' for the section location.'),
-    ];
-    return out.filter((n): n is Node => n != null);
   }
 
   // ---- Put-in / take-out ----
@@ -835,64 +604,6 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       mapEl,
       list,
       h('p', { class: 'muted precision' }, approx ? 'Approximate location: positions are estimated from place names.' : 'Exact positions.'),
-    );
-  }
-
-  function placeItem(tag: string, p: Place): HTMLElement {
-    const dir = `https://www.google.com/maps/dir/?api=1&destination=${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
-    return h(
-      'li',
-      null,
-      h('span', { class: 'place-tag' }, tag),
-      h('span', { class: 'place-label' }, p.label || `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`),
-      h('a', { class: 'place-dir', href: dir, target: '_blank', rel: 'noopener' }, 'Directions'),
-    );
-  }
-
-  // ---- Nearby ----
-  function nearbySection(d: SectionDetail): HTMLElement | null {
-    if (!d.nearby_gauges.length) return null;
-    const from = d.lat != null && d.lon != null ? { lat: d.lat, lon: d.lon } : null;
-    return h(
-      'section',
-      { class: 'block nearby-block' },
-      h('h2', null, 'Other gauges nearby'),
-      h('ul', { class: 'nearby' }, d.nearby_gauges.map((g) => nearbyItem(g, from))),
-    );
-  }
-
-  function nearbyItem(g: Gauge, from: { lat: number; lon: number } | null): HTMLElement {
-    const km = from ? distanceKm(from, g) : null;
-    return h(
-      'li',
-      { class: 'nearby-item' },
-      h('div', { class: 'nearby-main' }, h('span', { class: 'nearby-name' }, g.name), h('span', { class: 'muted' }, [g.river, km != null ? `${km.toFixed(km < 10 ? 1 : 0)} km away` : null].filter(Boolean).join(', '))),
-      h(
-        'div',
-        { class: 'nearby-side' },
-        g.level != null ? levelWithTrend(g.level, g.trend) : h('span', { class: 'lvl lvl-none' }, 'No reading'),
-        h('span', { class: g.stale ? 'reading-time stale' : 'reading-time' }, g.stale ? 'Stale' : TYPICAL_LABEL[g.typical_status].replace(' its', '')),
-      ),
-    );
-  }
-
-  // ---- Guide text ----
-  function guideSection(gt: GuideText): HTMLElement | null {
-    const fields: [string, string][] = [
-      ['Description', gt.description],
-      ['Hazards', gt.hazards],
-      ['Access', gt.access],
-      ['Water level', gt.water_level],
-      ['Other notes', gt.other],
-    ];
-    const present = fields.filter(([, v]) => v && v.trim());
-    if (!present.length) return null;
-    return h(
-      'section',
-      { class: 'block guide' },
-      h('h2', null, 'Guidebook notes'),
-      h('p', { class: 'muted' }, 'Summarised from guidebook information. Always check a current guidebook.'),
-      present.map(([k, v]) => h('div', { class: 'guide-field' }, h('h3', null, k), h('p', null, v.trim()))),
     );
   }
 

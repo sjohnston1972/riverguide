@@ -3,7 +3,7 @@
 import type { ForecastModel } from '../shared/forecast.ts';
 import { parseJson } from '../shared/json.ts';
 import type { LearnedOutlook } from '../shared/learning.ts';
-import { mergeRecent, type StoredRecent } from '../shared/recent.ts';
+import { mergeRecent, type StoredRecent, waterDayPeaks } from '../shared/recent.ts';
 import { fetchLevelStations, fetchRisingFallingIds, fetchSeriesValues, fetchSeriesWindow, latestAndHourAgo } from '../shared/sepa.ts';
 import { dayChange, gaugeTrend, isStale, ukToday } from '../shared/status.ts';
 import type { GaugeOutlook, LevelHistory } from '../shared/types.ts';
@@ -94,6 +94,7 @@ export function nextGaugeState(row: GaugePollRow, fetched: PollFetched, now: Dat
 
   if (row.forecast_model) {
     const t = now.getTime();
+    const rain = parse<StoredRain>(next.rain);
     const o =
       next.level == null || isStale(next.level_at, t)
         ? null
@@ -101,10 +102,11 @@ export function nextGaugeState(row: GaugePollRow, fetched: PollFetched, now: Dat
             next.level,
             gaugeTrend(next.level, next.level_hour_ago, next.level_at, next.trend_sepa, next.trend_sepa_at),
             parse<ForecastModel>(row.forecast_model),
-            parse<StoredRain>(next.rain),
+            rain,
             t,
             dayChange(next.level, next.level_at, next.level_day_ago, next.level_day_ago_at),
             parse<LearnedOutlook>(row.learned),
+            rain ? waterDayPeaks(parse<StoredRecent>(next.recent), rain.day) : null,
           );
     const old = parse<GaugeOutlook>(row.outlook);
     const keep = sameOutlook(old, o) && (!old || t - Date.parse(old.at) < OUTLOOK_REWRITE_MS);

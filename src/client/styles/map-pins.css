@@ -1,0 +1,26 @@
+/* ---------- Map pins (DOM markers) ---------- */
+.river-pin {
+  --pin: var(--st-unknown);
+  border-radius: 50%;
+  background: var(--pin);
+  border: 2px solid var(--marker-ring);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent), 0 1px 3px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+.river-pin.pin-runnable { --pin: var(--st-runnable); }
+.river-pin.pin-low { --pin: var(--st-low); }
+.river-pin.pin-high { --pin: var(--st-high); }
+.river-pin.pin-unknown { --pin: var(--st-unknown); }
+
+.river-pin.pin-approx {
+  background: color-mix(in srgb, var(--pin) 25%, transparent);
+  border: 2.5px dashed var(--pin);
+  box-shadow: none;
+}
+
+.river-pin:focus-visible {
+  outline: 3px solid var(--loch);
+  outline-offset: 2px;
+}
+

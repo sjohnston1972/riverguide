@@ -1,0 +1,462 @@
+/* ---------- Phones: the river page on one screen, swiped sideways ----------
+   The name, details and status pills stay put; below them the Scale, Level, Weather, Access and
+   Reports panels sit side by side and snap as you swipe; the tab bar names them and follows along.
+   A panel taller than the screen scrolls inside itself. Breakpoint mirrored in pages/river.ts (PHONE). */
+@media (max-width: 599px) {
+  .river-phone #root {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .river-phone .site-main {
+    flex: 1 1 0;
+    min-height: 0;
+    padding-bottom: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .river-phone .site-footer {
+    display: none;
+  }
+
+  .river-phone .river-page {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Back arrow, title and star on one line; region, grade and length under it. */
+  .river-phone .river-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 4px;
+    row-gap: 0;
+    padding: 4px 0 4px;
+  }
+
+  .river-phone .river-head .back-link {
+    min-height: 36px;
+    min-width: 30px;
+    margin-left: -8px;
+    font-size: 0;
+  }
+
+  .river-phone .river-head .back-link .icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .river-phone .river-head .river-sub {
+    grid-column: 1 / -1;
+  }
+
+  .river-phone .river-title {
+    font-size: 1.25rem;
+    line-height: 1.15;
+  }
+
+  .river-phone .river-sub {
+    font-size: 0.82rem;
+  }
+
+  .river-phone .river-body {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .river-phone .phone-pills {
+    gap: 5px;
+  }
+
+  .river-phone .phone-pills > .pill,
+  .river-phone .phone-pills > .step-tag,
+  .river-phone .phone-pills > .tomorrow-tag {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font: 600 0.84rem/1 var(--font-display);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+  }
+
+  .river-phone .phone-pills > .pill {
+    font-weight: 700;
+    border-color: transparent;
+  }
+
+  .river-phone .phone-pills > .tomorrow-tag {
+    border-style: dashed;
+    border-color: var(--rule-strong);
+    background: transparent;
+  }
+
+  .river-phone .phone-pills .pill-dot,
+  .river-phone .phone-pills > .step-tag::before {
+    width: 9px;
+    height: 9px;
+  }
+
+  /* The panels: side by side, snapping, each as wide as the screen's content. */
+  .river-phone .swipe {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    gap: 16px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .river-phone .swipe::-webkit-scrollbar {
+    display: none;
+  }
+
+  .river-phone .panel {
+    flex: 0 0 100%;
+    min-width: 0;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 12px;
+  }
+
+  /* Cards keep their full height; the panel scrolls instead of squashing them. A panel never
+     scrolls sideways itself: sideways is the swipe between panels. */
+  .river-phone .panel > * {
+    flex: none;
+  }
+
+  .river-phone .panel {
+    overflow-x: hidden;
+  }
+
+  /* Level panel: the graph first, as tall as the screen allows, with the top of the next card
+     peeking in below so it's clear there's more. */
+  .river-phone .panel-level > .now-graph {
+    height: calc(100% - 40px);
+    min-height: 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 8px 6px;
+  }
+
+  /* Heading and period switch on one line, even on narrow phones. */
+  .river-phone .panel-level .now-graph-head {
+    flex-wrap: nowrap;
+    padding-left: 4px;
+  }
+
+  .river-phone .panel-level .now-graph-head h2 {
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+
+  .river-phone .panel-level .now-graph-head .seg {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 0.85rem;
+  }
+
+  .river-phone .panel-level .u-legend,
+  .river-phone .panel-level .graph-key {
+    font-size: 0.75rem;
+  }
+
+  .river-phone .panel-level .now-graph .graph-area {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  /* Weather sized to fit one screen, so a drag on it is a swipe, not a scroll. */
+  .river-phone .panel-weather .weather {
+    gap: 8px;
+  }
+
+  .river-phone .panel-weather .rain-stat {
+    padding: 7px 10px;
+  }
+
+  .river-phone .panel-weather .rain-num {
+    font-size: 1.35rem;
+  }
+
+  .river-phone .panel-weather .rain-chart {
+    gap: 6px;
+  }
+
+  .river-phone .panel-weather .rc-summary {
+    font-size: 0.88rem;
+    line-height: 1.4;
+  }
+
+  .river-phone .panel-weather .rc-plot {
+    height: 64px;
+    margin-bottom: 18px;
+    /* Room for "8 mm/h" at any text size. */
+    margin-left: 4.6em;
+  }
+
+  .river-phone .panel-weather .rc-key {
+    gap: 2px 12px;
+    font-size: 0.75rem;
+  }
+
+  .river-phone .panel-weather .wx-line,
+  .river-phone .panel-weather .source {
+    font-size: 0.78rem;
+  }
+
+  /* The section fills the panel and the rain chart takes whatever height is spare. */
+  .river-phone .panel-weather > .weather,
+  .river-phone .panel-weather .weather > div,
+  .river-phone .panel-weather .rain-strip-wrap,
+  .river-phone .panel-weather .rain-chart {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .river-phone .panel-weather .weather > div {
+    gap: 8px;
+  }
+
+  /* The tab already says Weather. */
+  .river-phone .panel-weather .weather:has(.wx-now) > h2 {
+    display: none;
+  }
+
+  .river-phone .panel-weather .rc-plot {
+    flex: 1 1 64px;
+    height: auto;
+    min-height: 56px;
+    max-height: 150px;
+  }
+
+  /* Phones: the sky now and the day cards a size up from desktop. */
+  .river-phone .wx-now-icon img {
+    width: 112px;
+    height: 112px;
+    margin: -14px -6px -14px -14px;
+  }
+
+  .river-phone .wx-now-temp {
+    font-size: 4.4rem;
+  }
+
+  .river-phone .wx-now-words b {
+    font-size: 1.15rem;
+  }
+
+  .river-phone .wx-day-icon img {
+    width: 72px;
+    height: 72px;
+  }
+
+  .river-phone .wx-hl {
+    font-size: 1.35rem;
+  }
+
+  /* The board shrinks to the space left, so its key always shows; scrolling is only a last resort. */
+  .river-phone .panel-scale {
+    overflow-y: auto;
+  }
+
+  .river-phone .panel-scale .gb-body {
+    min-height: 200px;
+  }
+
+  .river-phone .panel-scale .gauge-board {
+    flex: 1 1 0;
+  }
+
+  .river-phone .panel-reports .panel-credits {
+    margin-top: auto;
+  }
+
+  /* One line: the trend, the gauge and the reading's age (the level is the Now pill). */
+  .phone-trend {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--ink-2);
+  }
+
+  .phone-trend b {
+    font-weight: 700;
+  }
+
+  .phone-trend .trend-rising { color: var(--st-high); }
+  .phone-trend .trend-falling { color: var(--loch); }
+
+  .river-phone .panel-scale {
+    gap: 8px;
+  }
+
+  /* In the Level panel the pills and details are already at the top of the screen, and the
+     headline gauge's scale is the gauge board on the first panel. */
+  .river-phone .panel .now-card .hero-pills,
+  .river-phone .panel .now-card .hero-details,
+  .river-phone .panel .is-headline {
+    display: none;
+  }
+
+  .river-phone .panel .now-card > .status-hero {
+    padding: 10px 14px;
+  }
+
+  /* Tabs along the bottom, in thumb reach. */
+  .river-phone .panel-tabs {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin: 0 -16px;
+    padding: 4px 4px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--rule);
+    background: var(--surface);
+  }
+
+  .panel-tab {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    min-height: 48px;
+    padding: 6px 0 2px;
+    border: 0;
+    background: none;
+    color: var(--ink-3);
+    font: 600 0.75rem/1 var(--font-display);
+    cursor: pointer;
+  }
+
+  .panel-tab[aria-selected='true'] {
+    color: var(--loch);
+  }
+
+  .panel-tab:focus-visible {
+    outline: 2px solid var(--loch);
+    outline-offset: -2px;
+    border-radius: 8px;
+  }
+
+  .panel-credits {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+    font-size: 0.75rem;
+    color: var(--ink-3);
+  }
+
+  .panel-credits p + p {
+    margin-top: 6px;
+  }
+}
+
+/* Phone Weather tab that doesn't fit the screen (a short phone, large text): river.ts measures it
+   and adds wx-compact, then wx-tight, then wx-min, until it fits. */
+@media (max-width: 599px) {
+  .river-phone .panel-weather.wx-compact .wx-now-icon img {
+    width: 64px;
+    height: 64px;
+    margin: -10px -4px -10px -10px;
+  }
+
+  .river-phone .panel-weather.wx-compact .wx-now-temp {
+    font-size: 3rem;
+  }
+
+  .river-phone .panel-weather.wx-compact .wx-now-words b {
+    font-size: 1rem;
+  }
+
+  .river-phone .panel-weather.wx-compact .wx-range,
+  .river-phone .panel-weather.wx-compact .rc-key,
+  .river-phone .panel-weather.wx-compact .weather:has(.wx-now) .wx-line {
+    display: none;
+  }
+
+  .river-phone .panel-weather.wx-compact .wx-day {
+    padding: 5px 4px 7px;
+  }
+
+  .river-phone .panel-weather.wx-compact .wx-day-icon img {
+    width: 42px;
+    height: 42px;
+    margin: -2px 0 -4px;
+  }
+
+  .river-phone .panel-weather.wx-compact .wx-hl {
+    font-size: 1.15rem;
+  }
+
+  .river-phone .panel-weather.wx-compact .rc-plot {
+    min-height: 40px;
+  }
+
+  .river-phone .panel-weather.wx-compact .weather > div {
+    gap: 6px;
+  }
+
+  .river-phone .panel-weather.wx-compact .rc-summary {
+    font-size: 0.8rem;
+  }
+
+  /* Still too tall: the sky now in one short line, smaller day cards, no chart label. */
+  .river-phone .panel-weather.wx-tight .wx-now-icon img {
+    width: 48px;
+    height: 48px;
+    margin: -8px -2px -8px -6px;
+  }
+
+  .river-phone .panel-weather.wx-tight .wx-now-temp {
+    font-size: 2.4rem;
+  }
+
+  .river-phone .panel-weather.wx-tight .wx-day h3 {
+    font-size: 0.85rem;
+  }
+
+  .river-phone .panel-weather.wx-tight .wx-day-icon img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .river-phone .panel-weather.wx-tight .wx-hl {
+    font-size: 1rem;
+  }
+
+  .river-phone .panel-weather.wx-tight .wx-mm {
+    margin-top: 2px;
+  }
+
+  .river-phone .panel-weather.wx-tight .strip-label {
+    display: none;
+  }
+
+  .river-phone .panel-weather.wx-tight .rc-plot {
+    min-height: 32px;
+    margin-bottom: 16px;
+  }
+
+  /* Last step (a small phone with very large text): the rain sentence stays, the chart goes. */
+  .river-phone .panel-weather.wx-min .wx-past,
+  .river-phone .panel-weather.wx-min .rc-plot,
+  .river-phone .panel-weather.wx-min .wx-now-words span {
+    display: none;
+  }
+}
+

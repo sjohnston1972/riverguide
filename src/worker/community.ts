@@ -21,6 +21,12 @@ const NOTE_HIDDEN_AT = 3;
 const MAX_AGREE_WEIGHT = 3;
 /** One person per hashed IP; votes and flags from before ip_hash was recorded count per device. */
 const VOTER = 'COALESCE(v.ip_hash, v.device)';
+/**
+ * Agrees and disagrees per person, not counting the author's own connection, over `reports r LEFT JOIN
+ * report_votes v`. Shared by the band (calibrationPoints) and the counts shown, so the two always agree.
+ */
+const VOTE_COUNTS = `COUNT(DISTINCT CASE WHEN v.vote = 1 AND ${VOTER} != r.ip_hash THEN ${VOTER} END) AS agrees,
+              COUNT(DISTINCT CASE WHEN v.vote = -1 AND ${VOTER} != r.ip_hash THEN ${VOTER} END) AS disagrees`;
 
 export const communityEnabled = (env: AppEnv) => flag(env.COMMUNITY_ENABLED) && Boolean(env.SESSION_SECRET);
 
@@ -58,8 +64,7 @@ async function calibrationPoints(db: D1Database, slug: string, stationNo: string
   const { results } = await db
     .prepare(
       `SELECT r.level, r.verdict, r.ip_hash, r.paddled_at,
-              COUNT(DISTINCT CASE WHEN v.vote = 1 AND ${VOTER} != r.ip_hash THEN ${VOTER} END) AS agrees,
-              COUNT(DISTINCT CASE WHEN v.vote = -1 AND ${VOTER} != r.ip_hash THEN ${VOTER} END) AS disagrees
+              ${VOTE_COUNTS}
        FROM reports r LEFT JOIN report_votes v ON v.report_id = r.id
        WHERE r.slug = ? AND r.station_no = ? AND r.hidden = 0 AND r.level IS NOT NULL
        GROUP BY r.id`,
@@ -136,21 +141,29 @@ function toReport(r: ReportRow, device: string | null): CommunityReport {
   };
 }
 
-async function listReports(db: D1Database, slug: string, device: string | null): Promise<CommunityReport[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT r.*, g.name AS gauge_name,
-              COALESCE(SUM(v.vote = 1), 0) AS agrees, COALESCE(SUM(v.vote = -1), 0) AS disagrees,
-              MAX(CASE WHEN v.device = ?2 THEN v.vote END) AS my_vote
+/** Reports with their gauge name, per-person vote counts and this device's own vote; ?1 is the device. */
+const REPORT_SELECT = `SELECT r.*, g.name AS gauge_name,
+              ${VOTE_COUNTS},
+              MAX(CASE WHEN v.device = ?1 THEN v.vote END) AS my_vote
        FROM reports r
        LEFT JOIN report_votes v ON v.report_id = r.id
-       LEFT JOIN gauges g ON g.station_no = r.station_no
-       WHERE r.slug = ?1 AND r.hidden = 0
-       GROUP BY r.id ORDER BY r.paddled_at DESC LIMIT ${LIST_LIMIT}`,
-    )
-    .bind(slug, device ?? '')
+       LEFT JOIN gauges g ON g.station_no = r.station_no`;
+
+export async function listReports(db: D1Database, slug: string, device: string | null): Promise<CommunityReport[]> {
+  const { results } = await db
+    .prepare(`${REPORT_SELECT} WHERE r.slug = ?2 AND r.hidden = 0 GROUP BY r.id ORDER BY r.paddled_at DESC LIMIT ${LIST_LIMIT}`)
+    .bind(device ?? '', slug)
     .all<ReportRow>();
   return results.map((r) => toReport(r, device));
+}
+
+/** One visible report by id, in the same shape as listReports (which only returns the newest 50). */
+export async function getReport(db: D1Database, id: string, device: string | null): Promise<CommunityReport | null> {
+  const row = await db
+    .prepare(`${REPORT_SELECT} WHERE r.id = ?2 AND r.hidden = 0 GROUP BY r.id`)
+    .bind(device ?? '', id)
+    .first<ReportRow>();
+  return row ? toReport(row, device) : null;
 }
 
 async function deviceOf(env: AppEnv, cookieHeader: string | undefined): Promise<string | null> {
@@ -267,7 +280,7 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
       .bind(id, slug, station, paddledAt, level, parsed.data.verdict, cleanNote(parsed.data.note), device, ipH, new Date().toISOString())
       .run();
     await recomputeBands(env.DB, slug);
-    const report = (await listReports(env.DB, slug, device)).find((r) => r.id === id)!;
+    const report = await getReport(env.DB, id, device);
     return c.json({ report }, 201);
   });
 
@@ -305,7 +318,7 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
         ).bind(id, device, parsed.data.vote, new Date().toISOString(), voter)
     ).run();
     await recomputeBands(c.env.DB, row.slug);
-    const report = (await listReports(c.env.DB, row.slug, device)).find((r) => r.id === id);
+    const report = await getReport(c.env.DB, id, device);
     return c.json({ report });
   });
 

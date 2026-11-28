@@ -12,9 +12,12 @@ import { costMicrodollars, recordSpend, spendCapMicrodollars, spentToday } from 
 import { SYSTEM_PROMPT } from './prompt.ts';
 import { TOOL_STATUS, TOOLS, executeTool, isToolName } from './tools.ts';
 
-const MODEL = 'claude-haiku-4-5';
+const MODEL = 'claude-haiku-5-5';
+// Haiku 5.5 thinks by default (adaptive) and thinking counts toward max_tokens.
+// Low effort suits chat and short tool lookups; the cap leaves room for both.
+const EFFORT = 'low';
 const MAX_ITERATIONS = 6;
-const MAX_TOKENS = 2048;
+const MAX_TOKENS = 4096;
 const HOLD_CHARS = 240;
 
 // Generous limits that only reject abuse; toApiMessages() trims to what is actually sent.
@@ -92,6 +95,7 @@ async function runLoop(env: AppEnv, ctx: ExecutionContext, body: ChatBody, send:
     const stream = client.messages.stream({
       model: MODEL,
       max_tokens: MAX_TOKENS,
+      output_config: { effort: EFFORT },
       cache_control: { type: 'ephemeral' },
       system: SYSTEM_PROMPT,
       tools: TOOLS,

@@ -1,0 +1,85 @@
+/* Graph */
+.graph-area {
+  min-height: 220px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 10px 6px 6px;
+  overflow: hidden;
+}
+
+.graph-empty {
+  padding: 20px 10px;
+}
+
+/* "SEPA isn't providing readings at the moment: showing readings up to 07:45." */
+.graph-note {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  color: var(--st-low-ink);
+}
+
+.uplot,
+.uplot * {
+  font-family: var(--font-body);
+}
+
+.u-legend {
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.u-legend .u-marker {
+  border-radius: 2px;
+}
+
+.u-legend th {
+  font-weight: 600;
+}
+
+/* Key for the rain strip and outlook, on the legend's line when there's room. */
+.uplot:has(.graph-key) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  column-gap: 14px;
+}
+
+.uplot:has(.graph-key) > .u-wrap {
+  flex: 0 0 100%;
+}
+
+.graph-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 14px;
+  padding: 0 6px 2px;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+
+.graph-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.graph-key i {
+  display: inline-block;
+  width: 9px;
+  height: 10px;
+  border-radius: 1px;
+}
+
+.graph-key .k-rain { background: var(--rain); }
+.graph-key .k-rain-due { background: var(--rain-due); }
+
+.graph-key .k-outlook {
+  width: 16px;
+  border-top: 2px dashed var(--loch);
+  background: color-mix(in srgb, var(--loch) 22%, transparent);
+}
+

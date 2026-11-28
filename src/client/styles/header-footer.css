@@ -1,0 +1,143 @@
+/* ---------- Header / footer ---------- */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rule);
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--header-h);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  text-decoration: none;
+  font: 700 1.3rem/1 var(--font-display);
+  margin-right: auto;
+  min-height: 44px;
+}
+
+.brand img {
+  display: block;
+}
+
+/* The logo never gives way; on a very narrow screen with large text the nav scrolls sideways instead. */
+.brand {
+  flex-shrink: 0;
+}
+
+/* Light-background logo by default; the dark-background version follows the theme. */
+.brand .brand-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .brand .brand-light {
+    display: none;
+  }
+
+  :root:not([data-theme='light']) .brand .brand-dark {
+    display: block;
+  }
+}
+
+:root[data-theme='dark'] .brand .brand-light {
+  display: none;
+}
+
+:root[data-theme='dark'] .brand .brand-dark {
+  display: block;
+}
+
+.brand:hover {
+  color: var(--ink);
+}
+
+.site-nav {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.site-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.nav-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  text-decoration: none;
+  font: 600 1.05rem/1 var(--font-display);
+}
+
+.nav-link:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.nav-link[aria-current='page'] {
+  color: var(--ink);
+  box-shadow: inset 0 -3px 0 var(--loch);
+  border-radius: 0;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.icon-btn-sm {
+  width: 32px;
+  height: 32px;
+}
+
+.site-main {
+  flex: 1;
+  padding-bottom: 96px;
+}
+
+.site-footer {
+  border-top: 1px solid var(--rule);
+  padding: 20px 0 calc(88px + env(safe-area-inset-bottom));
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.site-footer p + p {
+  margin-top: 8px;
+}
+
+@media (max-width: 480px) {
+  .brand span {
+    display: none;
+  }
+}
+
