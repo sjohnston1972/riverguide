@@ -22,7 +22,8 @@ export interface CommunityPanelOptions {
   slug: string;
   /** Headline gauge name, for "your level will be recorded from …". */
   gaugeName: string | null;
-  siteKey: string | null;
+  /** Read when a check is needed: on a direct link the panel can be drawn before the site's config arrives. */
+  siteKey: () => string | null;
   data: Promise<CommunityReports>;
   /** Called after a change that can move the community band (report added/deleted, vote). */
   onChange: () => void;
@@ -49,8 +50,9 @@ export function communityPanel(o: CommunityPanelOptions): HTMLElement {
   async function ensureVerified(): Promise<void> {
     if (state?.verified) return;
     let token: string | null = null;
-    if (o.siteKey) {
-      widget ??= new TurnstileWidget(tsBox, o.siteKey);
+    const siteKey = o.siteKey();
+    if (siteKey) {
+      widget ??= new TurnstileWidget(tsBox, siteKey);
       token = await widget.token();
     }
     await api.verifyDevice(token);

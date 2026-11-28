@@ -11,7 +11,8 @@ export function calibrationLink(): HTMLElement {
     if (!panel) return;
     e.preventDefault();
     panel.dispatchEvent(new CustomEvent('rg:open-report'));
-    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // A scroll asked for from script is smooth whatever the reader's settings say, so ask them here.
+    panel.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     panel.focus({ preventScroll: true });
   });
   return a;

@@ -1,19 +1,21 @@
 // River section page.
 
-import type { SectionDetail, SectionGaugeLink } from '../../shared/types.ts';
-import { ApiError, api } from '../api.ts';
+import type { Gauge, SectionDetail, SectionGaugeLink } from '../../shared/types.ts';
+import { ApiError, api, sectionOffline } from '../api.ts';
 import { bandBar } from '../bandbar.ts';
 import { communityPanel } from '../community.ts';
 import { rainBetween } from '../rainlayer.ts';
 import { errorBox, levelWithTrend, skeletonLines, statusPill, tomorrowTag } from '../components.ts';
 import { gaugeBoard } from '../gaugeboard.ts';
-import { clear, h, icon } from '../dom.ts';
+import { append, clear, h, icon } from '../dom.ts';
 import { favButton, setFavouriteName } from '../favourites.ts';
 import { lastListHref } from '../filters.ts';
+import { detailNow } from '../freshness.ts';
 import type { LevelGraph } from '../graph.ts';
 import { ICONS } from '../icons.ts';
 import {
   basisWording,
+  clockDate,
   clockTime,
   formatLevel,
   RELATION_LABEL,
@@ -42,11 +44,55 @@ const PERIODS: [string, string][] = [
   ['P30D', '30 days'],
 ];
 const PERIOD_DAYS: Record<string, number> = { P2D: 2, P7D: 7, P30D: 30 };
+/** How often an open page fetches the section again, as the list does. */
+const REFRESH_MS = 5 * 60_000;
+/** Coming back to the page fetches again, unless the last fetch was this recent. */
+const WAKE_MS = 60_000;
+const CALM = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): Page {
+/**
+ * Clean-ups for one stretch of the page's life: one drawing of it, or one now card within that.
+ * The page is drawn again when the layout changes, and the now card when the reading does, so what
+ * each sets up (the graph, the map, observers, listeners) is tied to it rather than to the page.
+ */
+interface Scope {
+  /** Ended: anything still loading for it stops there. */
+  dead: boolean;
+  signal: AbortSignal;
+  add(cleanup: () => void): void;
+  end(): void;
+}
+
+function scope(): Scope {
   const abort = new AbortController();
   const cleanups: (() => void)[] = [];
+  const s: Scope = {
+    dead: false,
+    signal: abort.signal,
+    add: (cleanup) => void cleanups.push(cleanup),
+    end() {
+      if (s.dead) return;
+      s.dead = true;
+      abort.abort();
+      for (const c of cleanups.splice(0)) c();
+    },
+  };
+  return s;
+}
+
+/** The now card and its graph card, with the choices to carry over when it is drawn again. */
+interface NowCard {
+  card: HTMLElement;
+  graph: HTMLElement | null;
+  keep(): { station: string | null; period: string };
+  destroy(): void;
+}
+
+export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): Page {
+  const cleanups: (() => void)[] = [];
   let destroyed = false;
+  /** The current drawing of the page. */
+  let view = scope();
 
   const title = h('h1', { class: 'river-title' }, 'Loading river');
   const star = favButton(slug, '', 'fav-title');
@@ -56,6 +102,8 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     h('a', { class: 'back-link', href: lastListHref() }, icon(ICONS.back), 'All rivers'),
     h('div', { class: 'title-row' }, title, star),
   );
+  // Shown when the page is the copy saved on this phone (public/sw.js).
+  const offlineNote = h('p', { class: 'river-offline', role: 'status', hidden: true });
   const body = h('div', { class: 'river-body' }, skeletonLines(3, 'skel-block'));
   const article = h('article', { class: 'wrap river-page' }, head, body);
   container.append(article);
@@ -67,7 +115,10 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     try {
       const d = await api.section(slug);
       if (destroyed) return;
-      render(d);
+      fetchedAt = Date.now();
+      raw = d;
+      showOffline(d);
+      render(detailNow(d));
     } catch (e) {
       if (destroyed) return;
       clear(body);
@@ -82,8 +133,52 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     }
   }
 
+  /** The section as last fetched, and when. */
+  let raw: SectionDetail | null = null;
+  let fetchedAt = 0;
+  /** The section as shown: `raw` with any reading that has since gone stale marked so. */
   let shown: SectionDetail | null = null;
+  /** Draws the parts of the current layout that show the reading again. */
+  let redraw: ((fresh: SectionDetail) => void) | null = null;
+
+  function showOffline(d: SectionDetail): void {
+    offlineNote.hidden = !sectionOffline(slug);
+    offlineNote.textContent = d.level_at ? `No connection. Levels from ${clockDate(d.level_at)}.` : 'No connection. Showing the last saved copy.';
+  }
+
+  /** Keeps "12 min ago" true while the page stays open. */
+  function tickAges(): void {
+    for (const el of article.querySelectorAll<HTMLElement>('[data-ago]')) el.textContent = `${el.dataset.agoLead ?? ''}${relativeTime(el.dataset.ago ?? null)}`;
+  }
+
+  /** A reading's age, kept current by tickAges. */
+  const age = (g: Gauge, staleLead: string) =>
+    h('span', { class: g.stale ? 'hero-time stale' : 'hero-time', 'data-ago': g.level_at, 'data-ago-lead': g.stale ? staleLead : null }, `${g.stale ? staleLead : ''}${relativeTime(g.level_at)}`);
+
+  /** Show the section as it stands now: redrawn only when something a paddler sees has changed. */
+  function apply(d: SectionDetail): void {
+    raw = d;
+    showOffline(d);
+    const next = detailNow(d);
+    if (!shown || !redraw) render(next);
+    else if (next !== shown && JSON.stringify(next) !== JSON.stringify(shown)) redraw(next);
+    else tickAges();
+  }
+
+  async function refresh(): Promise<void> {
+    fetchedAt = Date.now();
+    try {
+      const d = await api.section(slug, true);
+      if (!destroyed) apply(d);
+    } catch {
+      // Keep what is shown; it still ages.
+      if (!destroyed && raw) apply(raw);
+    }
+  }
+
   function render(d: SectionDetail): void {
+    view.end();
+    const my = (view = scope());
     shown = d;
     ctx.setTitle(d.name);
     title.textContent = d.name;
@@ -99,28 +194,40 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       h('p', { class: 'river-sub' }, sub),
       // Sections added from Where's the Water: their grade, length and access come from it.
       d.source === 'wtw' && !PHONE.matches ? h('p', { class: 'river-source muted' }, 'Section details from ', wtwLink(), '.') : '',
+      offlineNote,
     );
 
     const reports = api.reports(slug);
     reports.catch(() => undefined);
     let now = nowCard(d);
+    my.add(() => now.destroy());
+    /** Phones: the pills, trend and gauge board, which show the reading too. */
+    let phoneTop: ((fresh: SectionDetail) => void) | null = null;
+    // New data (a refresh, or a report or vote that moved the band): a new now card in place of the
+    // old one, whose graph and listeners go with it. The rest of the page stays as it is.
+    redraw = (fresh) => {
+      // A gauge linked or unlinked changes the layout itself.
+      if (!fresh.links.length !== !shown?.links.length) return render(fresh);
+      const active = document.activeElement;
+      const focused = active && now.card.contains(active) ? active.id : '';
+      shown = fresh;
+      const next = nowCard(fresh, now.keep());
+      now.card.replaceWith(next.card);
+      if (now.graph && next.graph) now.graph.replaceWith(next.graph);
+      now.destroy();
+      now = next;
+      phoneTop?.(fresh);
+      if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    };
     // A report or vote can recalibrate the band at once: refresh this page's status, and the river list next time it's shown.
     const onChange = () => {
       api.sections.invalidate();
-      void api
-        .section(slug, true)
-        .then((fresh) => {
-          if (destroyed) return;
-          const next = nowCard(fresh);
-          now.card.replaceWith(next.card);
-          if (now.graph && next.graph) now.graph.replaceWith(next.graph);
-          now = next;
-        })
-        .catch(() => undefined);
+      void refresh();
     };
-    const community = communityPanel({ slug, gaugeName: d.gauge_name, siteKey: ctx.config()?.turnstile_site_key ?? null, data: reports, onChange });
+    // The key is read when it is needed: on a direct link this can run before the site's config has loaded.
+    const community = communityPanel({ slug, gaugeName: d.gauge_name, siteKey: () => ctx.config()?.turnstile_site_key ?? null, data: reports, onChange });
     if (PHONE.matches) {
-      renderPhone(d, now, community);
+      phoneTop = renderPhone(d, now, community, my);
       return;
     }
     // Three groups: the river now (status card and level history); reports, releases and notes; weather,
@@ -149,7 +256,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     };
     placeTiles();
     ONE_SCREEN.addEventListener('change', placeTiles);
-    cleanups.push(() => ONE_SCREEN.removeEventListener('change', placeTiles));
+    my.add(() => ONE_SCREEN.removeEventListener('change', placeTiles));
     clear(body);
     body.append(h('div', { class: 'river-grid' }, colNow, h('div', { class: 'col-tiles' }, colMid, side)));
     // Content arrives in stages; fit again as it does (shrinking only, so nothing jumps back and forth).
@@ -158,7 +265,8 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
   }
 
   // ---- Now card: section status and linked gauges (as tabs); the level history is its own card ----
-  function nowCard(d: SectionDetail): { card: HTMLElement; graph: HTMLElement | null } {
+  function nowCard(d: SectionDetail, kept?: { station: string | null; period: string }): NowCard {
+    const my = scope();
     const askBtn = h(
       'button',
       { type: 'button', class: 'btn btn-primary btn-sm ask-btn', hidden: !ctx.config()?.chat_enabled, 'aria-label': 'Ask about this river' },
@@ -169,7 +277,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     askBtn.addEventListener('click', () => ctx.openChat({ slug: d.slug, name: d.name }));
     const onConfig = () => (askBtn.hidden = !ctx.config()?.chat_enabled);
     document.addEventListener('rg:config', onConfig);
-    cleanups.push(() => document.removeEventListener('rg:config', onConfig));
+    my.add(() => document.removeEventListener('rg:config', onConfig));
 
     // Headline gauge first, then the rest in ranked order.
     const headline = d.links.find((l) => l.station_no === d.station_no) ?? null;
@@ -200,17 +308,17 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     const card = h('section', { class: 'now-card' }, top);
     if (!links.length) {
       card.append(h('div', { class: 'now-body' }, h('p', { class: 'muted' }, 'No SEPA gauge is linked to this section. Check the guidebook for level advice.')));
-      return { card, graph: null };
+      return { card, graph: null, keep: () => ({ station: null, period: 'P2D' }), destroy: my.end };
     }
 
     const multi = links.length > 1;
     const panel = h('div', { class: 'gauge-panel', id: `gauge-panel-${d.slug}`, role: multi ? 'tabpanel' : null });
     const graphArea = h('div', { class: 'graph-area' });
     let selected = 0;
-    let period = 'P2D';
+    let period = kept?.period ?? 'P2D';
     let graph: LevelGraph | null = null;
     let seq = 0;
-    cleanups.push(() => graph?.destroy());
+    my.add(() => graph?.destroy());
 
     const tabs = links.map((l, i) => {
       const t = h(
@@ -257,7 +365,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     }
 
     async function draw(): Promise<void> {
-      const my = ++seq;
+      const mine = ++seq;
       const link = links[selected];
       graph?.destroy();
       graph = null;
@@ -265,11 +373,11 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       try {
         // Rain is extra: the graph still draws without it.
         const [hist, rain, mod] = await Promise.all([
-          api.history(link.station_no, period, abort.signal),
-          api.rain(link.station_no, period, abort.signal).catch(() => null),
+          api.history(link.station_no, period, my.signal),
+          api.rain(link.station_no, period, my.signal).catch(() => null),
           import('../graph.ts'),
         ]);
-        if (destroyed || my !== seq) return;
+        if (my.dead || mine !== seq) return;
         graphArea.replaceChildren();
         graphArea.removeAttribute('role');
         graphArea.removeAttribute('aria-label');
@@ -309,10 +417,10 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
           `Level at ${link.gauge.name}, last ${PERIODS.find(([p]) => p === period)?.[1] ?? period}: now ${formatLevel(vs[vs.length - 1])}, ` +
             `lowest ${formatLevel(Math.min(...vs))}, highest ${formatLevel(Math.max(...vs))}.` +
             (fell != null ? ` ${Math.round(fell)} mm of rain at the gauge.` : '') +
-            (rain && outlook?.tomorrow ? ` Tomorrow about ${formatLevel(outlook.tomorrow.level)}.` : ''),
+            (outlook?.tomorrow ? ` Tomorrow about ${formatLevel(outlook.tomorrow.level)}.` : ''),
         );
       } catch (e) {
-        if (destroyed || my !== seq || (e instanceof DOMException && e.name === 'AbortError')) return;
+        if (my.dead || mine !== seq || (e instanceof DOMException && e.name === 'AbortError')) return;
         graphArea.replaceChildren(errorBox(upstreamMessage(e) ?? "Couldn't load the level history.", () => void draw()));
       }
     }
@@ -328,31 +436,38 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     // Entering or leaving the one-screen layout changes how the graph is sized.
     const onLayout = () => void draw();
     ONE_SCREEN.addEventListener('change', onLayout);
-    cleanups.push(() => ONE_SCREEN.removeEventListener('change', onLayout));
-    select(0);
-    return { card, graph: graphCard };
+    my.add(() => ONE_SCREEN.removeEventListener('change', onLayout));
+    // Drawn again for new data: stay on the gauge and period that were chosen.
+    select(Math.max(0, links.findIndex((l) => l.station_no === kept?.station)));
+    return { card, graph: graphCard, keep: () => ({ station: links[selected].station_no, period }), destroy: my.end };
   }
 
   // ---- Phones: one screen, the gauge board first, everything else on panels you swipe to ----
-  function renderPhone(d: SectionDetail, now: { card: HTMLElement; graph: HTMLElement | null }, community: HTMLElement): void {
-    const headline = d.links.find((l) => l.station_no === d.station_no) ?? null;
-    const g = headline?.gauge ?? null;
-    // One line: trend, gauge, age. The level itself is the board's Now pill.
-    const reading = g
-      ? h(
-          'p',
-          { class: 'phone-trend' },
-          g.level != null && !g.stale && g.trend !== 'unknown'
-            ? h('b', { class: `trend-${g.trend}` }, `${TREND_ARROW[g.trend]} ${TREND_LABEL[g.trend]}`)
-            : g.level == null ? 'No reading' : null,
-          ` at ${g.name} · `,
-          h('span', { class: g.stale ? 'hero-time stale' : 'hero-time' }, g.stale ? `stale: last reading ${relativeTime(g.level_at)}` : relativeTime(g.level_at)),
-        )
-      : null;
-    const board = headline ? gaugeBoard(headline) : null;
-    const scaleBody = board
-      ? [reading, board]
-      : [reading, h('p', { class: 'muted' }, d.links.length ? 'No paddling band or typical range for this gauge yet.' : 'No SEPA gauge is linked to this section. Check the guidebook for level advice.')];
+  function renderPhone(d: SectionDetail, now: NowCard, community: HTMLElement, my: Scope): (fresh: SectionDetail) => void {
+    // The pills and the Scale panel show the reading: they are drawn again, with the now card, when it changes.
+    let top = scope();
+    my.add(() => top.end());
+    const topPills = (d: SectionDetail) => [statusPill(d.status), d.step ? h('span', { class: `step-tag s-${d.step}` }, STEP_LABEL[d.step]) : null, tomorrowTag(d)];
+    const scaleBody = (d: SectionDetail): Array<Node | null> => {
+      const headline = d.links.find((l) => l.station_no === d.station_no) ?? null;
+      const g = headline?.gauge ?? null;
+      // One line: trend, gauge, age. The level itself is the board's Now pill.
+      const reading = g
+        ? h(
+            'p',
+            { class: 'phone-trend' },
+            g.level != null && !g.stale && g.trend !== 'unknown'
+              ? h('b', { class: `trend-${g.trend}` }, `${TREND_ARROW[g.trend]} ${TREND_LABEL[g.trend]}`)
+              : g.level == null ? 'No reading' : null,
+            ` at ${g.name} · `,
+            age(g, 'stale: last reading '),
+          )
+        : null;
+      const board = headline ? gaugeBoard(headline, (cleanup) => top.add(cleanup)) : null;
+      return board
+        ? [reading, board]
+        : [reading, h('p', { class: 'muted' }, d.links.length ? 'No paddling band or typical range for this gauge yet.' : 'No SEPA gauge is linked to this section. Check the guidebook for level advice.')];
+    };
 
     // Credits close the last panel (the site footer is hidden on this layout); the full licence
     // details are on the About page it links to.
@@ -370,7 +485,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     );
 
     const content: Record<(typeof PANELS)[number][0], Array<Node | null>> = {
-      scale: scaleBody,
+      scale: scaleBody(d),
       // The graph leads, filling the screen; the reading and outlook follow.
       level: [now.graph, now.card, releasesSection(d)],
       weather: [weatherSection(d) ?? h('p', { class: 'muted' }, 'No location for a forecast.')],
@@ -382,17 +497,45 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       ],
       reports: [community, credits],
     };
+    // Only the panel on screen can be reached: the others are inert, so Tab can't land on something
+    // off-screen (which would also drag the row of panels sideways).
     const panels = PANELS.map(([key, label], i) =>
-      h('section', { class: `panel panel-${key}`, id: `panel-${key}`, role: 'tabpanel', 'aria-label': label, 'aria-labelledby': `tab-${key}`, tabindex: i === 0 ? '0' : '-1' }, content[key]),
+      h('section', { class: `panel panel-${key}`, id: `panel-${key}`, role: 'tabpanel', 'aria-label': label, 'aria-labelledby': `tab-${key}`, tabindex: i === 0 ? '0' : '-1', inert: i !== 0 }, content[key]),
     );
     const swipe = h('div', { class: 'swipe' }, panels);
+    // One tab stop for the row of tabs; the arrow keys move along it.
     const tabs = PANELS.map(([key, label, svgIcon], i) =>
-      h('button', { type: 'button', role: 'tab', class: 'panel-tab', id: `tab-${key}`, 'aria-controls': `panel-${key}`, 'aria-selected': String(i === 0) }, icon(svgIcon), h('span', null, label)),
+      h(
+        'button',
+        { type: 'button', role: 'tab', class: 'panel-tab', id: `tab-${key}`, 'aria-controls': `panel-${key}`, 'aria-selected': String(i === 0), tabindex: i === 0 ? '0' : '-1' },
+        icon(svgIcon),
+        h('span', null, label),
+      ),
     );
-    const go = (i: number, smooth = true) => swipe.scrollTo({ left: i * swipe.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
     const mark = (i: number) => {
-      tabs.forEach((b, j) => b.setAttribute('aria-selected', String(j === i)));
-      panels.forEach((p, j) => (p.tabIndex = j === i ? 0 : -1));
+      tabs.forEach((b, j) => {
+        b.setAttribute('aria-selected', String(j === i));
+        b.tabIndex = j === i ? 0 : -1;
+      });
+      panels.forEach((p, j) => {
+        p.tabIndex = j === i ? 0 : -1;
+        p.toggleAttribute('inert', j !== i);
+      });
+    };
+    /** The panel a tab press is scrolling to. The ones passed on the way aren't marked: that would take the focus off the tab. */
+    let heading: number | null = null;
+    const aim = (i: number) => {
+      heading = i;
+      mark(i);
+    };
+    // Where each panel really starts (there is a gap between them), and no glide for readers who ask for less motion.
+    const go = (i: number) => {
+      aim(i);
+      swipe.scrollTo({ left: panels[i].offsetLeft - panels[0].offsetLeft, behavior: CALM.matches ? 'auto' : 'smooth' });
+    };
+    const nearest = () => {
+      const at = swipe.scrollLeft + panels[0].offsetLeft;
+      return panels.reduce((best, p, j) => (Math.abs(p.offsetLeft - at) < Math.abs(panels[best].offsetLeft - at) ? j : best), 0);
     };
     tabs.forEach((b, i) => {
       b.addEventListener('click', () => go(i));
@@ -408,12 +551,36 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     let frame = 0;
     swipe.addEventListener('scroll', () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => mark(Math.round(swipe.scrollLeft / Math.max(1, swipe.clientWidth))));
+      frame = requestAnimationFrame(() => {
+        const i = nearest();
+        if (heading != null && i !== heading) return;
+        heading = null;
+        mark(i);
+      });
     }, { passive: true });
+    // A finger, wheel or key on the panels takes over from a tab press, and so does the scroll coming to rest.
+    for (const type of ['touchstart', 'pointerdown', 'wheel', 'keydown']) swipe.addEventListener(type, () => (heading = null), { passive: true });
+    swipe.addEventListener('scrollend', () => {
+      heading = null;
+      mark(nearest());
+    });
+    my.add(() => cancelAnimationFrame(frame));
+    // "Please help provide calibration data" scrolls to the report form and focuses it: it has to be reachable first.
+    community.addEventListener('rg:open-report', () => aim(PANELS.findIndex(([key]) => key === 'reports')));
 
-    const pills = h('div', { class: 'hero-pills phone-pills' }, statusPill(d.status), d.step ? h('span', { class: `step-tag s-${d.step}` }, STEP_LABEL[d.step]) : null, tomorrowTag(d));
+    const pills = h('div', { class: 'hero-pills phone-pills' }, topPills(d));
     clear(body);
-    body.append(pills, swipe, h('nav', { class: 'panel-tabs', role: 'tablist', 'aria-label': 'River details' }, tabs));
+    // The tabs come before the panels for keyboards and screen readers; the stylesheet keeps them at the bottom.
+    body.append(pills, h('nav', { class: 'panel-tabs', role: 'tablist', 'aria-label': 'River details' }, tabs), swipe);
+    return (fresh) => {
+      top.end();
+      top = scope();
+      clear(pills);
+      append(pills, topPills(fresh));
+      const scale = panels[PANELS.findIndex(([key]) => key === 'scale')];
+      clear(scale);
+      append(scale, scaleBody(fresh));
+    };
   }
 
   /** One linked gauge: reading, band bar and compact facts. */
@@ -442,7 +609,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
         { class: 'hero-reading' },
         g.level != null ? levelWithTrend(g.level, g.trend) : h('span', { class: 'lvl lvl-none' }, 'No reading'),
         h('span', { class: 'hero-gauge' }, g.trend !== 'unknown' && g.level != null ? `${TREND_LABEL[g.trend]} at ${g.name}` : `at ${g.name}`),
-        h('span', { class: g.stale ? 'hero-time stale' : 'hero-time' }, g.stale ? `Stale: last reading ${relativeTime(g.level_at)}` : relativeTime(g.level_at)),
+        age(g, 'Stale: last reading '),
       ),
     ];
     const ol = outlookLine(l);
@@ -475,16 +642,19 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
   function weatherSection(d: SectionDetail): HTMLElement | null {
     const at = d.lat != null && d.lon != null ? { lat: d.lat, lon: d.lon } : d.put_in;
     if (!at) return null;
+    const my = view;
     const box = h('div', null, skeletonLines(2, 'skel-row'));
     const run = async () => {
       box.replaceChildren(skeletonLines(2, 'skel-row'));
       try {
-        const w = await api.weather(at.lat, at.lon, abort.signal);
-        if (!destroyed) box.replaceChildren(...weatherBody(w));
+        const w = await api.weather(at.lat, at.lon, my.signal);
+        // The page has gone, or been drawn again: nothing to fit, and no observers to leave behind.
+        if (my.dead) return;
+        box.replaceChildren(...weatherBody(w));
         scheduleFit(false);
-        fitWeatherPanel(box);
+        fitWeatherPanel(box, my);
       } catch (e) {
-        if (destroyed || (e instanceof DOMException && e.name === 'AbortError')) return;
+        if (my.dead || (e instanceof DOMException && e.name === 'AbortError')) return;
         box.replaceChildren(errorBox(upstreamMessage(e) ?? "Couldn't load the forecast.", () => void run()));
       }
     };
@@ -496,7 +666,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
    * Phones: the Weather tab should never need scrolling. If it doesn't fit the screen (a short phone,
    * large text), step it down: wx-compact, wx-tight, then wx-min (styles.css).
    */
-  function fitWeatherPanel(inside: HTMLElement): void {
+  function fitWeatherPanel(inside: HTMLElement, my: Scope): void {
     const panel = inside.closest<HTMLElement>('.panel-weather');
     if (!panel) return;
     const steps = ['wx-compact', 'wx-tight', 'wx-min'];
@@ -534,7 +704,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     screen.observe(panel);
     const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && later(restart), { threshold: 0.5 });
     io.observe(panel);
-    cleanups.push(() => (window.clearTimeout(timer), content.disconnect(), screen.disconnect(), io.disconnect()));
+    my.add(() => (window.clearTimeout(timer), content.disconnect(), screen.disconnect(), io.disconnect()));
   }
 
   // ---- Put-in / take-out ----
@@ -543,6 +713,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     const take = d.take_out as Place | null;
     const centre = d.lat != null && d.lon != null ? { lat: d.lat, lon: d.lon } : null;
     if (!put && !take && !centre) return null;
+    const my = view;
 
     const mapEl = h('div', { class: 'mini-map', role: 'region', 'aria-label': 'Map of put-in and take-out' });
     const approx = d.location_precision === 'approx' || put?.precision === 'approx' || take?.precision === 'approx';
@@ -559,9 +730,9 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     const loadMap = () =>
       import('../maplib.ts')
         .then(({ L, baseMap, cssColor }) => {
-          if (destroyed) return;
+          if (my.dead) return;
           const map = baseMap(mapEl, { scrollWheelZoom: false });
-          cleanups.push(() => map.remove());
+          my.add(() => map.remove());
           const pts: [number, number][] = [];
           const add = (p: { lat: number; lon: number }, label: string, letter: string, color: string) => {
             const m = L.marker([p.lat, p.lon], {
@@ -594,7 +765,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
         { rootMargin: '300px' },
       );
       io.observe(mapEl);
-      cleanups.push(() => io.disconnect());
+      my.add(() => io.disconnect());
     } else void loadMap();
 
     return h(
@@ -613,6 +784,22 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
   const onPhoneChange = () => {
     if (shown && !destroyed) render(shown);
   };
+  // An open page keeps up: every few minutes while it is on screen, and as soon as it is looked at
+  // again (timers don't run in a hidden tab or a closed app). Each minute the ages are brought up to date.
+  const keepUp = (maxAge: number) => {
+    if (destroyed || !raw || document.visibilityState !== 'visible') return;
+    if (Date.now() - fetchedAt >= maxAge) void refresh();
+    else apply(raw);
+  };
+  const minute = window.setInterval(() => keepUp(REFRESH_MS), 60_000);
+  const onWake = () => keepUp(WAKE_MS);
+  document.addEventListener('visibilitychange', onWake);
+  window.addEventListener('pageshow', onWake);
+  cleanups.push(() => {
+    window.clearInterval(minute);
+    document.removeEventListener('visibilitychange', onWake);
+    window.removeEventListener('pageshow', onWake);
+  });
   PHONE.addEventListener('change', onPhoneChange);
   cleanups.push(() => PHONE.removeEventListener('change', onPhoneChange));
   // If the layout still doesn't fit the window (a short laptop screen), scale the page down until it
@@ -655,7 +842,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
   return {
     destroy() {
       destroyed = true;
-      abort.abort();
+      view.end();
       document.documentElement.classList.remove('river-dash', 'river-phone');
       for (const c of cleanups) c();
     },

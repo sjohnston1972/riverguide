@@ -1,0 +1,104 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SectionSummary } from '../src/shared/types.ts';
+
+const m = vi.hoisted(() => ({ sections: vi.fn(), offline: false, visible: true }));
+
+vi.mock('../src/client/api.ts', async (original) => ({
+  ...(await original<typeof import('../src/client/api.ts')>()),
+  sectionsOffline: () => m.offline,
+  api: { sections: m.sections },
+}));
+
+import type { AppCtx, Page } from '../src/client/main.ts';
+import { mountList } from '../src/client/pages/list.ts';
+
+const now = Date.parse('2026-11-28T12:00:00Z');
+const MIN = 60_000;
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+const summary = (over: Partial<SectionSummary> = {}): SectionSummary => ({
+  slug: 'test', name: 'Test Gorge', river: 'Test', region: 'West Highlands', grade_text: '3', grade_min: 3, grade_max: 3, lat: null, lon: null, location_precision: null,
+  status: 'runnable', status_basis: 'manual', status_confidence: 'high', station_no: 'G1', gauge_name: 'Test Bridge', level: 0.8, level_at: ago(12 * MIN), stale: false, trend: 'rising',
+  step: null, release_today: false, outlook: 'rise', status_tomorrow: 'high', step_tomorrow: null, recent: null, min_level: 0.5, max_level: 1.5, tomorrow: { level: 1.7, lo: 1.5, hi: 1.9 },
+  ...over,
+});
+
+const ctx: AppCtx = { config: () => null, openChat: () => undefined, setTitle: () => undefined, previousPath: () => null };
+let host: HTMLElement;
+let page: Page | null = null;
+
+async function mount(sections: SectionSummary[]): Promise<void> {
+  m.sections.mockResolvedValue(sections);
+  page = mountList(host, { name: 'list', search: '' }, ctx);
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (m.visible ? 'visible' : 'hidden') });
+  m.offline = false;
+  m.visible = true;
+  m.sections.mockReset();
+  localStorage.clear();
+  host = document.createElement('div');
+  document.body.append(host);
+});
+
+afterEach(() => {
+  page?.destroy?.();
+  page = null;
+  host.remove();
+  vi.useRealTimers();
+});
+
+describe('river list', () => {
+  it('shows a day-old saved copy as Unknown and old, with the day its levels are from', async () => {
+    m.offline = true;
+    // As the server described it when the copy was saved.
+    await mount([summary({ level_at: ago(26 * 60 * MIN) })]);
+    expect(host.querySelector('.river-row .pill')?.textContent).toBe('Unknown');
+    expect(host.querySelector('.river-row')?.classList.contains('st-unknown')).toBe(true);
+    expect(host.querySelector('.tomorrow-tag')).toBeNull();
+    expect(host.querySelector('.lvl-stale-tag')).not.toBeNull();
+    const sub = host.querySelector<HTMLElement>('.headline-sub')!;
+    expect(sub.hidden).toBe(false);
+    expect(sub.textContent).toMatch(/^No connection; showing levels from 10:00 on Fri,? 27 Nov\.$/);
+  });
+
+  it('leaves current readings as the server gave them', async () => {
+    await mount([summary()]);
+    expect(host.querySelector('.river-row .pill')?.textContent).toBe('Runnable');
+    expect(host.querySelector('.tomorrow-tag')).not.toBeNull();
+    expect(host.querySelector<HTMLElement>('.headline-sub')!.hidden).toBe(true);
+  });
+
+  it('reloads at once when looked at again with levels over five minutes old', async () => {
+    await mount([summary()]);
+    expect(m.sections).toHaveBeenCalledTimes(1);
+    m.visible = false;
+    await vi.advanceTimersByTimeAsync(4 * MIN);
+    m.visible = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(m.sections).toHaveBeenCalledTimes(1);
+
+    m.visible = false;
+    await vi.advanceTimersByTimeAsync(30 * MIN);
+    expect(m.sections).toHaveBeenCalledTimes(1);
+    m.sections.mockResolvedValue([summary({ level: 1.6, status: 'high' })]);
+    m.visible = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.sections).toHaveBeenCalledTimes(2);
+    expect(m.sections).toHaveBeenLastCalledWith(true);
+    expect(host.querySelector('.river-row .pill')?.textContent).toBe('High');
+  });
+
+  it('ages the levels it still shows when a refresh fails', async () => {
+    await mount([summary({ level_at: ago(170 * MIN) })]);
+    expect(host.querySelector('.river-row .pill')?.textContent).toBe('Runnable');
+    m.sections.mockRejectedValue(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(15 * MIN);
+    expect(host.querySelector('.river-row .pill')?.textContent).toBe('Unknown');
+  });
+});

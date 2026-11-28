@@ -42,6 +42,8 @@ export async function errorFrom(res: Response): Promise<ApiError> {
 const offlineUrls = new Set<string>();
 /** True when the latest section list is the copy saved on this phone, not a fresh one. */
 export const sectionsOffline = () => offlineUrls.has('/api/sections');
+/** The same for one river's page. */
+export const sectionOffline = (slug: string) => offlineUrls.has(`/api/sections/${encodeURIComponent(slug)}`);
 
 async function getJson<T>(url: string, signal?: AbortSignal, cache: RequestCache = 'default'): Promise<T> {
   const res = await fetch(url, { signal, cache, headers: { accept: 'application/json' } });

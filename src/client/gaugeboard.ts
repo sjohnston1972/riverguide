@@ -22,8 +22,11 @@ const LADDER: Exclude<PaddlerStep, 'empty'>[] = ['scrape', 'low', 'medium', 'hig
 /** "0.38–0.40 m": short enough to fit inside a band. */
 const between = (a: number, b: number) => `${a.toFixed(2)}–${formatLevel(b)}`;
 
-/** The board for one linked gauge, or null when there is nothing to draw it against. */
-export function gaugeBoard(link: SectionGaugeLink): HTMLElement | null {
+/**
+ * The board for one linked gauge, or null when there is nothing to draw it against.
+ * `onRemove` is given the board's clean-up, to run when the board is taken off the page.
+ */
+export function gaugeBoard(link: SectionGaugeLink, onRemove?: (cleanup: () => void) => void): HTMLElement | null {
   const g = link.gauge;
   const level = g.stale ? null : g.level;
   // The outlook's predicted peaks: tomorrow, then the day after, each labelled by weekday.
@@ -132,7 +135,11 @@ export function gaugeBoard(link: SectionGaugeLink): HTMLElement | null {
       p.style.top = `${y}px`;
     }
   };
-  if ('ResizeObserver' in window) new ResizeObserver(place).observe(pills);
+  if ('ResizeObserver' in window) {
+    const ro = new ResizeObserver(place);
+    ro.observe(pills);
+    onRemove?.(() => ro.disconnect());
+  }
   requestAnimationFrame(place);
   void document.fonts?.ready.then(() => requestAnimationFrame(place));
   return el;
