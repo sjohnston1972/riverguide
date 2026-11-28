@@ -22,12 +22,16 @@ export function effectiveTheme(): Theme {
   return media.matches ? 'dark' : 'light';
 }
 
+function syncThemeColor(): void {
+  const color = effectiveTheme() === 'dark' ? '#0f1b20' : '#eef3f1';
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', color);
+}
+
 function apply(): void {
   const t = stored();
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  meta?.setAttribute('content', effectiveTheme() === 'dark' ? '#0f1b20' : '#eef3f1');
+  syncThemeColor();
   document.dispatchEvent(new CustomEvent('rg:theme'));
 }
 
@@ -54,6 +58,7 @@ export function themeToggle(): HTMLButtonElement {
       else localStorage.setItem(KEY, next);
     } catch {
       document.documentElement.dataset.theme = next;
+      syncThemeColor();
       document.dispatchEvent(new CustomEvent('rg:theme'));
       paint();
       return;

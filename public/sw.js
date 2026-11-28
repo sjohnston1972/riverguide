@@ -7,7 +7,7 @@
 // - everything else (graphs, weather, reports, chat): network only
 // Change VERSION to drop every cache on the next visit.
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 const PAGES = `rg-pages-${VERSION}`;
 const API = `rg-api-${VERSION}`;
 const STATIC = `rg-static-${VERSION}`;
