@@ -167,11 +167,12 @@ it('keeps an unchanged band without writing or purging the cache', async () => {
   expect(purge).toHaveBeenCalledTimes(2);
 });
 
-it('uses raw cached readings for reports and retries missing levels on a fresh graph request', async () => {
+it.each([true, false])('uses raw cached readings for reports and retries (range columns present: %s)', async (withRange) => {
+  if (!withRange) fake.sql.exec('ALTER TABLE reports DROP COLUMN level_min; ALTER TABLE reports DROP COLUMN level_max;');
   fake.sql.exec(`INSERT INTO gauges (station_no, name, lat, lon, ts_id) VALUES ('1', 'Test gauge', 57, -5, 't1');
     INSERT INTO section_gauges (slug, station_no, relation, basis, confidence, reason)
     VALUES ('${SLUG}', '1', 'on-section', 'manual', 'high', 'test');`);
-  const end = Date.now() - HOUR;
+  const end = Math.floor((Date.now() - HOUR) / HOUR) * HOUR + 7 * 60_000;
   const points = Array.from({ length: 450 }, (_, i) => [new Date(end - (449 - i) * 900_000).toISOString(), i === 301 ? 2 : i === 303 ? 0 : 1]);
   const paddledAt = points[301][0] as string;
   addReport('missing', { hoursAgo: 1 });
@@ -193,11 +194,16 @@ it('uses raw cached readings for reports and retries missing levels on a fresh g
   expect(Math.max(...graph.points.map((p) => p.v))).toBe(2);
   await Promise.all(pending);
   expect((await getReport(db, 'missing', null))?.level).toBe(2);
+  if (withRange) expect(fake.sql.prepare("SELECT level_min, level_max FROM reports WHERE id = 'missing'").get())
+    .toMatchObject({ level_min: 1, level_max: 2 });
   // This exact reading falls between the graph bucket extremes.
   const res = await call('POST', `/api/sections/${SLUG}/reports`, await signDevice(SECRET), {
     verdict: 'good', paddled_at: points[302][0],
   });
   expect(res.status).toBe(201);
-  expect((await res.json() as { report: CommunityReport }).report.level).toBe(1);
+  const { report } = await res.json() as { report: CommunityReport };
+  expect(report.level).toBe(1);
+  if (withRange) expect(fake.sql.prepare('SELECT level_min, level_max FROM reports WHERE id = ?').get(report.id))
+    .toMatchObject({ level_min: 1, level_max: 2 });
   expect(fetcher).toHaveBeenCalledTimes(1);
 });

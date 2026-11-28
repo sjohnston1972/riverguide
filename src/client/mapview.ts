@@ -1,7 +1,7 @@
 // Sections map (lazy-loaded with Leaflet).
 
 import type { SectionStatus, SectionSummary } from '../shared/types.ts';
-import { estimateMark, levelWithTrend, statusPill, tomorrowTag, unknownReason } from './components.ts';
+import { estimateMark, levelWithTrend, statusPill, tomorrowTag, unknownReason, veryHighForGaugeTag } from './components.ts';
 import { h } from './dom.ts';
 import { gradeLabel, STATUS_LABEL, STEP_LABEL } from './labels.ts';
 import { baseMap, L, SCOTLAND_BOUNDS } from './maplib.ts';
@@ -24,6 +24,7 @@ function popup(s: SectionSummary): HTMLElement {
       'p',
       { class: 'popup-status' },
       statusPill(s.status),
+      veryHighForGaugeTag(s),
       s.step ? h('span', { class: `step-tag s-${s.step}` }, STEP_LABEL[s.step]) : (estimateMark(s.status_basis, s.status_confidence) ?? unknownReason(s)),
       s.level != null ? levelWithTrend(s.level, s.trend, s.stale) : null,
       tomorrowTag(s),

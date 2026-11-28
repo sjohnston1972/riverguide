@@ -25,6 +25,8 @@ export const BAND_RULES = { reports: 5, people: 3, days: 2 } as const;
 
 export interface CalibrationPoint {
   level: number;
+  level_min?: number | null;
+  level_max?: number | null;
   verdict: Verdict;
   /** 1 + "same for me" votes from other people (capped by the Worker). */
   weight: number;
@@ -117,15 +119,19 @@ export function deriveBand(
   const evidence = evidenceOf(points);
   if (!hasEnoughEvidence(evidence)) return null;
 
-  const tooLow = points.filter((p) => p.verdict === 'too_low');
-  const tooHigh = points.filter((p) => p.verdict === 'too_high');
+  const atMin = (p: CalibrationPoint) => ({ ...p, level: p.level_min ?? p.level });
+  const atMax = (p: CalibrationPoint) => ({ ...p, level: p.level_max ?? p.level });
+  const tooLow = points.filter((p) => p.verdict === 'too_low').map(atMin);
+  const tooHigh = points.filter((p) => p.verdict === 'too_high').map(atMax);
   const run = points.filter((p) => RUNNABLE.has(p.verdict));
+  const runForMin = run.map(atMax);
+  const runForMax = run.map(atMin);
 
   // A split needs two people on each side. Otherwise move a threshold only as far as two people agree.
   let min = estimate.min;
-  const runLow = secondPersonLevel(run, 'lowest');
+  const runLow = secondPersonLevel(runForMin, 'lowest');
   const twoPeople = (group: CalibrationPoint[]) => new Set(group.map((p) => p.person)).size >= 2;
-  if (twoPeople(tooLow) && runLow != null) min = splitLevel(tooLow, run, min);
+  if (twoPeople(tooLow) && runLow != null) min = splitLevel(tooLow, runForMin, min);
   else if (runLow != null && min != null) {
     min = Math.min(min, runLow);
   } else if (tooLow.length) {
@@ -134,8 +140,8 @@ export function deriveBand(
   }
 
   let max = estimate.max;
-  const runHigh = secondPersonLevel(run, 'highest');
-  if (twoPeople(tooHigh) && runHigh != null) max = splitLevel(run, tooHigh, max);
+  const runHigh = secondPersonLevel(runForMax, 'highest');
+  if (twoPeople(tooHigh) && runHigh != null) max = splitLevel(runForMax, tooHigh, max);
   else if (runHigh != null && max != null) {
     max = Math.max(max, runHigh);
   } else if (tooHigh.length) {
@@ -156,6 +162,37 @@ export function deriveBand(
 }
 
 export const REPORT_LEVEL_GAP_MS = 30 * 60_000;
+
+const ukTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+const reportSlots: Record<string, [number, number]> = {
+  '09:00:00': [6, 10],
+  '11:00:00': [10, 12],
+  '13:00:00': [12, 14],
+  '15:00:00': [14, 17],
+  '18:00:00': [17, 24],
+};
+
+export function reportLevelRange(points: Array<{ t: string; v: number }>, when: number, submitted: number) {
+  const local = ukTime.format(when);
+  // The form sends whole slot hours, or the current time when the slot hour is still ahead.
+  const slot = when % 1000 === 0 ? reportSlots[local] : undefined;
+  const hour = Number(local.slice(0, 2));
+  const end = Math.min(when, submitted);
+  const from = slot ? when + (slot[0] - hour) * 3_600_000 : end - REPORT_LEVEL_GAP_MS;
+  const until = slot ? when + (slot[1] - hour) * 3_600_000 : end + 1;
+  let min: number | null = null;
+  let max: number | null = null;
+  for (const { t, v } of points) {
+    const time = Date.parse(t);
+    if (time >= from && time < until && time <= submitted) {
+      min = Math.min(min ?? v, v);
+      max = Math.max(max ?? v, v);
+    }
+  }
+  return { min, max };
+}
 
 /** Gauge level nearest to time `t` (ms), if a reading exists within `maxGapMs`. */
 export function levelAt(points: Array<{ t: string; v: number }>, t: number, maxGapMs = REPORT_LEVEL_GAP_MS): number | null {

@@ -2,7 +2,7 @@
 
 import type { Context, Hono } from 'hono';
 import { z } from 'zod/mini';
-import { BAND_RULES, type CalibrationPoint, deriveBand, evidenceOf, levelAt, REPORT_LEVEL_GAP_MS, VERDICTS, type Verdict } from '../shared/community.ts';
+import { BAND_RULES, type CalibrationPoint, deriveBand, evidenceOf, levelAt, reportLevelRange, REPORT_LEVEL_GAP_MS, VERDICTS, type Verdict } from '../shared/community.ts';
 import { ukToday } from '../shared/status.ts';
 import type { CommunityReport, CommunityReports, LevelHistory } from '../shared/types.ts';
 import { getGauge, headlineStation } from './data.ts';
@@ -49,7 +49,9 @@ export function cleanNote(note: string | undefined): string | null {
 }
 
 interface PointRow {
-  level: number;
+  level: number | null;
+  level_min?: number | null;
+  level_max?: number | null;
   verdict: Verdict;
   ip_hash: string;
   paddled_at: string;
@@ -60,20 +62,29 @@ interface PointRow {
 /** The UK calendar day of an instant: what the paddler picked, not the UTC date (they differ around midnight in BST). */
 export const ukDay = (iso: string): string => ukToday(new Date(iso));
 
+async function hasReportLevelRange(db: D1Database): Promise<boolean> {
+  const { results } = await db.prepare('PRAGMA table_info(reports)').all<{ name: string }>();
+  return results.some((r) => r.name === 'level_min') && results.some((r) => r.name === 'level_max');
+}
+
 async function calibrationPoints(db: D1Database, slug: string, stationNo: string): Promise<CalibrationPoint[]> {
   const { results } = await db
     .prepare(
-      `SELECT r.level, r.verdict, r.ip_hash, r.paddled_at,
+      `SELECT r.*,
               ${VOTE_COUNTS}
        FROM reports r LEFT JOIN report_votes v ON v.report_id = r.id
-       WHERE r.slug = ? AND r.station_no = ? AND r.hidden = 0 AND r.level IS NOT NULL
+       WHERE r.slug = ? AND r.station_no = ? AND r.hidden = 0
        GROUP BY r.id`,
     )
     .bind(slug, stationNo)
     .all<PointRow>();
   return results
     .filter((r) => !(r.disagrees >= DISPUTED_AT && r.disagrees > r.agrees))
-    .map((r) => ({ level: r.level, verdict: r.verdict, weight: 1 + Math.min(r.agrees, MAX_AGREE_WEIGHT), person: r.ip_hash, day: ukDay(r.paddled_at) }));
+    .flatMap((r) => {
+      const level = r.level ?? r.level_min;
+      if (level == null) return [];
+      return [{ level, level_min: r.level_min, level_max: r.level_max, verdict: r.verdict, weight: 1 + Math.min(r.agrees, MAX_AGREE_WEIGHT), person: r.ip_hash, day: ukDay(r.paddled_at) }];
+    });
 }
 
 /** Recompute (or remove) the community band for each gauge a section has reports against. */
@@ -81,7 +92,7 @@ export async function recomputeBands(db: D1Database, slug: string): Promise<void
   const { results: stations } = await db
     .prepare(`SELECT station_no, max(has_band) AS has_band FROM (
       SELECT station_no, 0 AS has_band FROM reports
-      WHERE slug = ? AND station_no IS NOT NULL AND hidden = 0 AND level IS NOT NULL
+      WHERE slug = ? AND station_no IS NOT NULL AND hidden = 0
       UNION ALL SELECT station_no, 1 FROM community_bands WHERE slug = ?
     ) GROUP BY station_no`)
     .bind(slug, slug)
@@ -120,14 +131,22 @@ export async function retryReportLevels(db: D1Database, station: string, points:
   const from = new Date(Date.parse(points[0].t) - REPORT_LEVEL_GAP_MS).toISOString();
   const to = new Date(Date.parse(points[points.length - 1].t) + REPORT_LEVEL_GAP_MS).toISOString();
   const { results } = await db.prepare(
-    `SELECT id, slug, paddled_at FROM reports
+    `SELECT id, slug, paddled_at, created_at FROM reports
      WHERE station_no = ? AND level IS NULL AND hidden = 0 AND paddled_at BETWEEN ? AND ?`,
-  ).bind(station, from, to).all<{ id: string; slug: string; paddled_at: string }>();
+  ).bind(station, from, to).all<{ id: string; slug: string; paddled_at: string; created_at: string }>();
+  const withRange = results.length > 0 && await hasReportLevelRange(db);
   const affected = new Set<string>();
   for (const r of results) {
-    const level = levelAt(points, Date.parse(r.paddled_at));
+    const when = Date.parse(r.paddled_at);
+    const level = levelAt(points, when);
     if (level == null) continue;
-    const saved = await db.prepare('UPDATE reports SET level = ? WHERE id = ? AND level IS NULL').bind(level, r.id).run();
+    const range = withRange ? reportLevelRange(points, when, Date.parse(r.created_at)) : null;
+    const saved = range
+      ? await db.prepare(`UPDATE reports SET level = ?,
+          level_min = min(coalesce(level_min, ?), coalesce(?, level_min)),
+          level_max = max(coalesce(level_max, ?), coalesce(?, level_max))
+          WHERE id = ? AND level IS NULL`).bind(level, range.min, range.min, range.max, range.max, r.id).run()
+      : await db.prepare('UPDATE reports SET level = ? WHERE id = ? AND level IS NULL').bind(level, r.id).run();
     if (saved.meta.changes) affected.add(r.slug);
   }
   for (const slug of affected) await recomputeBands(db, slug);
@@ -300,9 +319,10 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
     const preflight = await rejected();
     if (preflight) return preflight;
 
-    // Record the headline gauge's level at the time paddled.
+    // Keep the nearest level for display and use the slot's range for calibration.
     const station = found.station_no;
     let level: number | null = null;
+    let range: ReturnType<typeof reportLevelRange> | null = null;
     const gauge = station ? await getGauge(env.DB, station) : null;
     if (gauge) {
       // If SEPA is down the report is still kept, just without a level (so it doesn't count towards a band).
@@ -310,6 +330,7 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
         const history = await levelHistory(gauge.station_no, gauge.ts_id, 'P7D', c.executionCtx as ExecutionContext,
           (points) => retryReportLevels(env.DB, gauge.station_no, points), true);
         level = levelAt(history.points, when);
+        range = reportLevelRange(history.points, when, now);
       } catch (e) {
         console.error('report level lookup failed', e);
       }
@@ -317,13 +338,15 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
 
     const id = crypto.randomUUID();
     const note = cleanNote(parsed.data.note);
+    const withRange = range != null && await hasReportLevelRange(env.DB);
     const saved = await env.DB.prepare(
       `WITH limits AS (${checks})
-       INSERT INTO reports (id, slug, station_no, paddled_at, level, verdict, note, device, ip_hash, created_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM limits
+       INSERT INTO reports (id, slug, station_no, paddled_at, level, verdict, note, device, ip_hash, created_at${withRange ? ', level_min, level_max' : ''})
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${withRange ? ', ?, ?' : ''} FROM limits
        WHERE duplicate = 0 AND used < ${MAX_REPORTS_PER_IP_PER_DAY}`,
     )
-      .bind(...limits, id, slug, station, paddledAt, level, parsed.data.verdict, note, device, ipH, createdAt)
+      .bind(...limits, id, slug, station, paddledAt, level, parsed.data.verdict, note, device, ipH, createdAt,
+        ...(withRange ? [range!.min, range!.max] : []))
       .run();
     if (!saved.meta.changes) {
       return (await rejected()) ?? c.json({ error: 'rate', message: 'Please try again.' }, 409);

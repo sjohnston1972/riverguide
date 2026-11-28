@@ -85,6 +85,17 @@
   white-space: nowrap;
 }
 
+.very-high-for-gauge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--st-high-tint);
+  color: var(--st-high-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
 .lvl {
   display: inline-flex;
   align-items: baseline;

@@ -228,6 +228,9 @@ function summarise(
     recent: h.link && recent ? toRecentLevels(recent.get(h.link.station_no) ?? null) : null,
     min_level: h.link?.min_level ?? null,
     max_level: h.link?.max_level ?? null,
+    ...(h.link?.min_level != null && h.link.max_level == null && g?.typical_status === 'above'
+      ? { very_high_for_gauge: true }
+      : {}),
     tomorrow: g?.outlook?.tomorrow ?? null,
     tomorrow_date: g?.outlook?.tomorrow_date,
   };

@@ -3,7 +3,7 @@
 import type { SectionSummary } from '../../shared/types.ts';
 import { ukToday } from '../../shared/status.ts';
 import { api, sectionsOffline } from '../api.ts';
-import { errorBox, estimateMark, levelWithTrend, skeletonLines, statusPill, tomorrowTag, unknownReason } from '../components.ts';
+import { errorBox, estimateMark, levelWithTrend, skeletonLines, statusPill, tomorrowTag, unknownReason, veryHighForGaugeTag } from '../components.ts';
 import { clear, h, icon } from '../dom.ts';
 import {
   activeFilterCount,
@@ -482,11 +482,12 @@ function row(slug: string) {
         h('span', null, gradeLabel(s.grade_text)),
       ].filter((el) => el !== null));
     }
-    const nextStatus = JSON.stringify([s.status, s.step, s.status_basis, s.status_confidence, s.stale, s.level == null, s.release_today]);
+    const nextStatus = JSON.stringify([s.status, s.step, s.status_basis, s.status_confidence, s.stale, s.level == null, s.release_today, s.very_high_for_gauge]);
     if (nextStatus !== statusKey) {
       statusKey = nextStatus;
       status.replaceChildren(...[
         statusPill(s.status),
+        veryHighForGaugeTag(s),
         s.step ? h('span', { class: `step-tag s-${s.step}` }, STEP_LABEL[s.step]) : (estimateMark(s.status_basis, s.status_confidence) ?? unknownReason(s)),
         s.release_today ? h('span', { class: 'release-tag' }, s.slug === 'falls-of-lora-tidal-rapid' ? 'Ebb today' : 'Release today') : null,
       ].filter((el) => el !== null));

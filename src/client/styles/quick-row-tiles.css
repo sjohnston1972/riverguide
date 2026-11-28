@@ -155,6 +155,29 @@
     display: none;
   }
 
+  /* Leave room for the full caution when it wraps beside the level box. */
+  .river-list .river-row:has(.very-high-for-gauge) {
+    grid-template-areas:
+      'main main'
+      'status level'
+      'tomorrow level';
+    grid-template-rows: auto minmax(calc(2 * var(--chip-h) + 4px), auto) var(--chip-h);
+  }
+
+  .river-list .row-status:has(.very-high-for-gauge) {
+    height: auto;
+    align-self: start;
+    overflow: visible;
+  }
+
+  .river-list .row-status > .very-high-for-gauge {
+    display: block;
+    height: auto;
+    min-height: var(--chip-h);
+    min-width: 0;
+    line-height: 1.2;
+  }
+
   .river-list .tomorrow-long {
     display: none;
   }
