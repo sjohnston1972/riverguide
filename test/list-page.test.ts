@@ -84,6 +84,25 @@ describe('river list', () => {
     expect(host.querySelector<HTMLElement>('.headline-sub')!.hidden).toBe(true);
   });
 
+  it('filters to Running tomorrow from its chip, keeps it in the URL and says so when nothing matches (#84)', async () => {
+    const runnable = { status: 'low', status_tomorrow: 'runnable', tomorrow: { level: 0.8, lo: 0.6, hi: 1 } } as const;
+    await mount([summary(), summary({ slug: 'sure', name: 'Sure', ...runnable }), summary({ slug: 'maybe', name: 'Maybe', ...runnable, status_tomorrow_range: { lo: 'low', hi: 'runnable' } })]);
+    const chips = [...host.querySelectorAll<HTMLButtonElement>('.filter-panel .chip')];
+    expect(chips.map((c) => c.textContent)).toEqual(['Running now', 'Running tomorrow', '↑On the rise']);
+    chips[1].click();
+    expect(chips[1].getAttribute('aria-pressed')).toBe('true');
+    expect(location.search).toContain('tomorrow=1');
+    expect([...host.querySelectorAll('.row-name')].map((n) => n.textContent)).toEqual(['Sure', 'Maybe']);
+    expect(host.querySelector('.river-row .tomorrow-short')?.textContent).toBe('tmrw');
+    expect(host.querySelectorAll('.river-row .tomorrow-short')[1]?.textContent).toBe('May run tmrw');
+
+    m.sections.mockResolvedValue([summary()]);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(host.querySelector('.empty p')?.textContent).toBe('No rivers are expected to be running tomorrow.');
+    chips[1].click();
+    expect(host.querySelectorAll('.river-row')).toHaveLength(1);
+  });
+
   it('reloads at once when looked at again with levels over five minutes old', async () => {
     await mount([summary()]);
     expect(m.sections).toHaveBeenCalledTimes(1);

@@ -56,6 +56,12 @@ export interface LevelRange {
   hi: number;
 }
 
+/** The status at the low and high ends of a likely range of levels. */
+export interface StatusRange {
+  lo: SectionStatus;
+  hi: SectionStatus;
+}
+
 export interface GaugeOutlook {
   /** model: predicted from this gauge's fitted rain response; trend: only a direction from the trend and rain. */
   basis: 'model' | 'trend';
@@ -86,6 +92,8 @@ export interface SectionGaugeLink {
   status: SectionStatus;
   /** Status and paddler step at the predicted level tomorrow (model outlook only). */
   status_tomorrow: SectionStatus | null;
+  /** The status at each end of tomorrow's likely range; absent or null reads as "the same as status_tomorrow". */
+  status_tomorrow_range?: StatusRange | null;
   step_tomorrow: PaddlerStep | null;
   /** Paddler level scale for this gauge, when Where's the Water has one. */
   levels: PaddlerLevels | null;
@@ -122,6 +130,8 @@ export interface SectionSummary {
   /** Headline gauge outlook: direction, and tomorrow's status where a model prediction exists. */
   outlook: 'rise' | 'fall' | 'steady' | null;
   status_tomorrow: SectionStatus | null;
+  /** The status at each end of tomorrow's likely range; absent or null reads as "the same as status_tomorrow". */
+  status_tomorrow_range?: StatusRange | null;
   step_tomorrow: PaddlerStep | null;
   /** For the list's sparkline: the headline gauge's last two days of hourly levels (list only; null on a section's own page). */
   recent: RecentLevels | null;

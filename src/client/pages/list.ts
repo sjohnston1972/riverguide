@@ -79,6 +79,13 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     changed();
   });
 
+  // Its own filter, alongside the status: with Running now it means runnable on both days.
+  const runningTomorrow = h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false' }, h('span', { class: 'chip-dot chip-dot-tomorrow', 'aria-hidden': 'true' }), 'Running tomorrow');
+  runningTomorrow.addEventListener('click', () => {
+    filters = { ...filters, tomorrow: !filters.tomorrow };
+    changed();
+  });
+
   const favChip = h('button', { type: 'button', class: 'chip fav-chip', 'aria-pressed': 'false', title: 'Favourites' }, icon(ICONS.star), h('span', { class: 'fav-chip-label' }, 'Favourites'));
   favChip.addEventListener('click', () => {
     filters = { ...filters, fav: !filters.fav };
@@ -149,7 +156,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   const panel = h(
     'div',
     { class: 'filter-panel', id: 'filter-panel' },
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Show'), h('div', { class: 'chip-row' }, runningNow, riseChip)),
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Show'), h('div', { class: 'chip-row' }, runningNow, runningTomorrow, riseChip)),
     region.field,
     h('div', { class: 'field-pair' }, gmin.field, gmax.field),
     status.field,
@@ -220,6 +227,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     status.sel.value = filters.status;
     sort.sel.value = filters.sort;
     runningNow.setAttribute('aria-pressed', String(filters.status === 'runnable'));
+    runningTomorrow.setAttribute('aria-pressed', String(filters.tomorrow));
     favChip.setAttribute('aria-pressed', String(filters.fav));
     riseChip.setAttribute('aria-pressed', String(filters.rise));
     const n = activeFilterCount(filters);
@@ -297,7 +305,11 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
               ? 'No river sections yet. Check back soon.'
               : filters.rise && activeFilterCount(filters) === 1 && !filters.q && !filters.fav
                 ? 'No rivers are rising or expected to rise right now.'
-                : 'No sections match these filters.',
+                : filters.tomorrow
+                  ? activeFilterCount(filters) === 1 && !filters.q && !filters.fav
+                    ? 'No rivers are expected to be running tomorrow.'
+                    : 'No rivers expected to be running tomorrow match these filters.'
+                  : 'No sections match these filters.',
           ),
           sections!.length ? h('button', { type: 'button', class: 'btn', onclick: () => { filters = { ...DEFAULT_FILTERS, sort: filters.sort }; changed(); } }, 'Show all rivers') : null,
         ),
@@ -479,7 +491,7 @@ function row(slug: string) {
         s.release_today ? h('span', { class: 'release-tag' }, s.slug === 'falls-of-lora-tidal-rapid' ? 'Ebb today' : 'Release today') : null,
       ].filter((el) => el !== null));
     }
-    const nextTomorrow = JSON.stringify([s.outlook, s.status, s.status_tomorrow, s.step, s.step_tomorrow, s.tomorrow_date, today]);
+    const nextTomorrow = JSON.stringify([s.outlook, s.status, s.status_tomorrow, s.status_tomorrow_range, s.tomorrow, s.step, s.step_tomorrow, s.tomorrow_date, today]);
     if (nextTomorrow !== tomorrowKey) {
       tomorrowKey = nextTomorrow;
       const tag = tomorrowTag(s);

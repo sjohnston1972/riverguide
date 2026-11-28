@@ -1,4 +1,4 @@
-import type { Confidence, PaddlerLevels, PaddlerStep, Relation, SectionStatus, Trend, TypicalStatus } from './types.ts';
+import type { Confidence, PaddlerLevels, PaddlerStep, Relation, SectionStatus, StatusRange, Trend, TypicalStatus } from './types.ts';
 
 /** A reading older than this is treated as unknown rather than current. */
 export const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
@@ -93,6 +93,23 @@ export function linkStatus(level: number | null, stale: boolean, min: number | n
   const status = sectionStatus(level, stale, min, top);
   // When the top is where Very high starts, a level exactly on it is already on that step.
   return status === 'runnable' && level != null && top != null && top === levels?.very_high && level >= top ? 'high' : status;
+}
+
+/** The status (by `linkStatus`) at each end of a likely range of levels; null when either end can't be placed. */
+export function linkStatusRange(range: { lo: number; hi: number } | null | undefined, min: number | null, max: number | null, levels: PaddlerLevels | null): StatusRange | null {
+  if (!range) return null;
+  const lo = linkStatus(range.lo, false, min, max, levels);
+  const hi = linkStatus(range.hi, false, min, max, levels);
+  return lo === 'unknown' || hi === 'unknown' ? null : { lo, hi };
+}
+
+/**
+ * Tomorrow's likely range crosses a threshold, so its status is a "may be". False without the range
+ * statuses: a response saved before they existed reads as sure.
+ */
+export function tomorrowUnsure(s: { status_tomorrow: SectionStatus | null; status_tomorrow_range?: StatusRange | null }): boolean {
+  const r = s.status_tomorrow_range;
+  return !!r && !!s.status_tomorrow && (r.lo !== s.status_tomorrow || r.hi !== s.status_tomorrow);
 }
 
 /** Where a level sits on a paddler scale (each threshold is where that step starts). */
