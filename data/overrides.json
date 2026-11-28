@@ -5,9 +5,9 @@
       {
         "station_no": "14888",
         "relation": "on-section",
-        "min_level": 0.9,
+        "min_level": 0.78,
         "max_level": 2.0,
-        "reason": "Local knowledge: not recommended below 0.8 m on Anie.",
+        "reason": "Runnable from Scrape, 0.78 m on Anie.",
         "levels": {
           "scrape": 0.78,
           "low": 0.9,
