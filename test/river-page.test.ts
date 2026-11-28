@@ -539,3 +539,46 @@ describe('river page: accessibility and copy fixes (#108)', () => {
     expect(text('.release-today')).toBe('Working ebb today.');
   });
 });
+
+describe('river page: estimated band pills (#85)', () => {
+  it('outlines headline pills for estimated bands on desktop and phone, and follows each gauge link basis on tabs', async () => {
+    const d = section({ status: 'runnable' });
+    d.status_basis = 'estimate';
+    d.links[0].basis = 'duration';
+    const manualGauge = { ...d.links[0].gauge, station_no: 'G2', name: 'Second Bridge' };
+    d.links.push({
+      ...d.links[0],
+      station_no: 'G2',
+      basis: 'manual',
+      gauge: manualGauge,
+      status: 'low',
+    });
+    const staleEstGauge = { ...d.links[0].gauge, station_no: 'G3', name: 'Third Bridge', stale: true };
+    d.links.push({
+      ...d.links[0],
+      station_no: 'G3',
+      basis: 'guide',
+      gauge: staleEstGauge,
+      status: 'unknown',
+    });
+
+    await mount(d);
+    const heroPill = host.querySelector<HTMLElement>('.hero-pills .pill')!;
+    expect(heroPill.classList.contains('pill-estimate')).toBe(true);
+    expect(heroPill.getAttribute('title')).toMatch(/estimate/i);
+    expect(heroPill.querySelector('.visually-hidden')?.textContent).toMatch(/estimate/i);
+
+    const tabPills = [...host.querySelectorAll<HTMLElement>('.gauge-tab .pill')];
+    expect(tabPills).toHaveLength(3);
+    expect(tabPills[0].classList.contains('pill-estimate')).toBe(true); // duration estimate, runnable
+    expect(tabPills[1].classList.contains('pill-estimate')).toBe(false); // manual, low
+    expect(tabPills[2].classList.contains('pill-estimate')).toBe(false); // guide estimate, but unknown
+
+    page!.destroy!();
+    page = null;
+    host.replaceChildren();
+    m.query(PHONE).matches = true;
+    await mount(d);
+    expect(host.querySelector('.phone-pills .pill')?.classList.contains('pill-estimate')).toBe(true);
+  });
+});

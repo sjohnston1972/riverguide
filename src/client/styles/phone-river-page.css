@@ -94,6 +94,12 @@
     border-color: transparent;
   }
 
+  .river-phone .phone-pills > .pill.pill-estimate {
+    background: transparent;
+    border: 1.5px solid currentColor;
+    box-shadow: none;
+  }
+
   .river-phone .phone-pills > .tomorrow-tag {
     border-style: dashed;
     border-color: var(--rule-strong);

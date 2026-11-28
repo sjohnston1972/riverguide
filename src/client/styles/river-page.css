@@ -78,7 +78,7 @@
   border-color: color-mix(in srgb, var(--st-high) 45%, transparent);
 }
 
-.status-hero .pill {
+.status-hero .pill:not(.pill-estimate) {
   background: var(--surface);
 }
 
@@ -363,6 +363,36 @@
 .bb-high {
   background: color-mix(in srgb, var(--st-high) 45%, var(--surface));
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+/* Paddler step marks on a manual/community band: thin hairlines across the bar, names beneath the scale. */
+.bb-step-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--ink) 50%, transparent);
+}
+
+.bb-steps {
+  position: relative;
+  margin-bottom: 4px;
+}
+
+.bb-step-name {
+  position: absolute;
+  transform: translateX(-50%);
+  font: 600 0.72rem/1.2 var(--font-display);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.bb-step-name.at-start {
+  transform: translateX(0);
+}
+
+.bb-step-name.at-end {
+  transform: translateX(-100%);
 }
 
 .bb-typical {

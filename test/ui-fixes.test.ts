@@ -74,6 +74,17 @@ describe('about page cold-load hash scroll and outlook count (#108)', () => {
     expect(host.textContent).not.toContain('For about 110 gauges');
     page.destroy?.();
   });
+
+  it('explains estimated bands and outlined pills in "Where the paddling bands come from" (#85)', () => {
+    const ctx: AppCtx = { config: () => null, openChat: () => undefined, setTitle: () => undefined, previousPath: () => null };
+    const page = mountAbout(host, ctx);
+    const basis = host.querySelector('.basis-list')!;
+    expect(basis.textContent).toMatch(/estimate/i);
+    expect(basis.textContent).toMatch(/how often.*gauge reaches each level/i);
+    expect(basis.textContent).toMatch(/outlined pill/i);
+    expect(basis.querySelector('.pill-estimate')).not.toBeNull();
+    page.destroy?.();
+  });
 });
 
 describe('theme-color meta tags (#108)', () => {

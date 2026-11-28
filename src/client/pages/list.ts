@@ -3,7 +3,7 @@
 import type { SectionSummary } from '../../shared/types.ts';
 import { ukToday } from '../../shared/status.ts';
 import { api, sectionsOffline } from '../api.ts';
-import { errorBox, estimateMark, levelWithTrend, skeletonLines, statusPill, tomorrowTag, unknownReason, veryHighForGaugeTag } from '../components.ts';
+import { errorBox, estimateMark, isEstimatedBasis, levelWithTrend, skeletonLines, statusPill, tomorrowTag, unknownReason, veryHighForGaugeTag } from '../components.ts';
 import { clear, h, icon } from '../dom.ts';
 import {
   activeFilterCount,
@@ -486,7 +486,7 @@ function row(slug: string) {
     if (nextStatus !== statusKey) {
       statusKey = nextStatus;
       status.replaceChildren(...[
-        statusPill(s.status),
+        statusPill(s.status, 'sm', isEstimatedBasis(s.status_basis)),
         veryHighForGaugeTag(s),
         s.step ? h('span', { class: `step-tag s-${s.step}` }, STEP_LABEL[s.step]) : (estimateMark(s.status_basis, s.status_confidence) ?? unknownReason(s)),
         s.release_today ? h('span', { class: 'release-tag' }, s.slug === 'falls-of-lora-tidal-rapid' ? 'Ebb today' : 'Release today') : null,

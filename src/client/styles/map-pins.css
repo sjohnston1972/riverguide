@@ -13,10 +13,20 @@
 .river-pin.pin-high { --pin: var(--st-high); }
 .river-pin.pin-unknown { --pin: var(--st-unknown); }
 
+.river-pin.pin-estimate {
+  background: var(--marker-ring);
+  border: 3.5px solid var(--pin);
+  box-shadow: 0 0 0 1.5px var(--marker-ring), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
 .river-pin.pin-approx {
   background: color-mix(in srgb, var(--pin) 25%, transparent);
   border: 2.5px dashed var(--pin);
   box-shadow: none;
+}
+
+.river-pin.pin-estimate.pin-approx {
+  background: transparent;
 }
 
 .river-pin:focus-visible {

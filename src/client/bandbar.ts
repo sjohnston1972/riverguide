@@ -2,8 +2,11 @@
 // gauge's typical range.
 
 import type { PaddlerLevels, PaddlerStep, SectionGaugeLink } from '../shared/types.ts';
+import { runnableMax } from '../shared/status.ts';
 import { h } from './dom.ts';
 import { formatLevel, STEP_LABEL, weekdayAfter } from './labels.ts';
+
+const LADDER: Exclude<PaddlerStep, 'empty'>[] = ['scrape', 'low', 'medium', 'high', 'very_high', 'huge'];
 
 function niceStep(range: number): number {
   for (const s of [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5]) if (range / s <= 5) return s;
@@ -17,13 +20,18 @@ export function bandBar(link: SectionGaugeLink): HTMLElement | null {
   const { min_level: min, max_level: max } = link;
   const tLow = g.typical_low;
   const tHigh = g.typical_high;
+  const pl = link.levels;
+  const useLadder = link.basis === 'paddler' && pl != null;
+  const showStepMarks = (link.basis === 'manual' || link.basis === 'community') && pl != null;
+  const top = runnableMax(min, max, pl);
+  const topIsExclusive = top != null && pl != null && top === pl.very_high;
   // The outlook's predicted peaks, labelled by weekday ("Sat"): tomorrow, then the day after.
   const o = g.outlook;
   const ahead = level != null && o
     ? [o.tomorrow && { r: o.tomorrow, day: weekdayAfter(o.tomorrow_date ?? o.at, o.tomorrow_date ? 0 : 1) }, o.day_after && { r: o.day_after, day: weekdayAfter(o.day_after_date ?? o.at, o.day_after_date ? 0 : 2) }].filter((d) => !!d)
     : [];
-  const values = [g.level, min, max, tLow, tHigh, ...(link.levels ? Object.values(link.levels) : []), ...ahead.map((d) => d.r.level)].filter((v): v is number => v != null && Number.isFinite(v));
-  if (min == null && max == null && (tLow == null || tHigh == null)) return null;
+  const values = [g.level, min, max, top, tLow, tHigh, ...(pl ? Object.values(pl) : []), ...ahead.map((d) => d.r.level)].filter((v): v is number => v != null && Number.isFinite(v));
+  if (!useLadder && min == null && top == null && (tLow == null || tHigh == null)) return null;
   if (values.length < 2) return null;
 
   let lo = Math.min(...values);
@@ -44,8 +52,7 @@ export function bandBar(link: SectionGaugeLink): HTMLElement | null {
   };
 
   const zones: HTMLElement[] = [];
-  const pl = link.basis === 'paddler' || link.basis === 'community' || link.basis === 'manual' ? link.levels : null;
-  if (pl) {
+  if (useLadder) {
     // Paddler scale: each step runs from its threshold to the next one.
     const edges: Array<[string, number, number]> = [
       ['s-empty', lo, pl.scrape],
@@ -57,13 +64,35 @@ export function bandBar(link: SectionGaugeLink): HTMLElement | null {
       ['s-huge', pl.huge, hi],
     ];
     for (const [cls, a, b] of edges) if (b > a) zones.push(zone(`bb-step ${cls}`, Math.max(a, lo), Math.min(b, hi)));
-  } else if (min != null || max != null) {
+  } else if (min != null || top != null) {
     const runFrom = min ?? lo;
-    const runTo = max ?? hi;
+    const runTo = top ?? hi;
     if (min != null) zones.push(zone('bb-low', lo, min));
-    zones.push(zone('bb-run', runFrom, runTo));
-    if (max != null) zones.push(zone('bb-high', max, hi));
+    if (runTo > runFrom) zones.push(zone('bb-run', runFrom, runTo));
+    if (top != null) zones.push(zone('bb-high', top, hi));
   }
+
+  // On manual/community bands that carry a paddler ladder, show the steps as thin marks and names.
+  const stepMarks = showStepMarks
+    ? LADDER.map((s) => h('div', { class: 'bb-step-mark', style: `left:${pct(pl[s])}`, title: `${STEP_LABEL[s]}: from ${formatLevel(pl[s])}` }))
+    : [];
+  const stepNames = showStepMarks
+    ? (() => {
+        const rowEnds: number[] = [];
+        const items = LADDER.map((s) => {
+          const v = pl[s];
+          const p = ((v - lo) / (hi - lo)) * 100;
+          const align = edge(v);
+          const w = STEP_LABEL[s].length * 1.6 + 3;
+          const start = align === 'at-start' ? p : align === 'at-end' ? p - w : p - w / 2;
+          let row = rowEnds.findIndex((r) => start >= r);
+          if (row < 0) row = rowEnds.length;
+          rowEnds[row] = start + w;
+          return h('span', { class: `bb-step-name${align ? ` ${align}` : ''}`, style: `left:${pct(v)};top:${row * 16}px` }, STEP_LABEL[s]);
+        });
+        return h('div', { class: 'bb-steps', 'aria-hidden': 'true', style: `height:${rowEnds.length * 16}px` }, items);
+      })()
+    : null;
 
   const typical =
     tLow != null && tHigh != null
@@ -90,26 +119,28 @@ export function bandBar(link: SectionGaugeLink): HTMLElement | null {
       : null;
 
   const parts: string[] = [level != null ? `Current level ${formatLevel(level)}.` : 'No current reading.'];
-  if (min != null && max != null) parts.push(`Runnable between ${formatLevel(min)} and ${formatLevel(max)}.`);
+  if (min != null && top != null) parts.push(`Runnable between ${formatLevel(min)} and ${formatLevel(top)}.`);
   else if (min != null) parts.push(`Runnable from ${formatLevel(min)}.`);
-  else if (max != null) parts.push(`Too high above ${formatLevel(max)}.`);
+  else if (top != null) parts.push(`Too high ${topIsExclusive ? 'from' : 'above'} ${formatLevel(top)}.`);
+  if (showStepMarks) parts.push(`Paddler steps: ${LADDER.map((s) => `${STEP_LABEL[s]} ${formatLevel(pl[s])}`).join(', ')}.`);
   if (tLow != null && tHigh != null) parts.push(`Typical range ${formatLevel(tLow)} to ${formatLevel(tHigh)}.`);
   for (const d of ahead) parts.push(`${d.day} about ${formatLevel(d.r.level)}, likely ${formatLevel(d.r.lo)} to ${formatLevel(d.r.hi)}.`);
 
   const bar = h(
     'div',
     { class: `bandbar${ahead.length ? ' has-forecast' : ''}${ahead.length > 1 ? ' has-forecast-2' : ''}`, role: 'img', 'aria-label': parts.join(' ') },
-    h('div', { class: 'bb-track' }, zones, typical, forecast, marker),
+    h('div', { class: 'bb-track' }, zones, stepMarks, typical, forecast, marker),
     h('div', { class: 'bb-scale', 'aria-hidden': 'true' }, ticks),
+    stepNames,
     h(
       'div',
       { class: 'bb-key', 'aria-hidden': 'true' },
-      !pl && (min != null || max != null) ? h('span', { class: 'bb-key-item' }, h('span', { class: 'bb-swatch bb-run' }), 'Paddling band') : null,
+      !useLadder && (min != null || top != null) ? h('span', { class: 'bb-key-item' }, h('span', { class: 'bb-swatch bb-run' }), 'Paddling band') : null,
       typical ? h('span', { class: 'bb-key-item' }, h('span', { class: 'bb-swatch bb-typical-swatch' }), 'Typical range') : null,
       ahead.length ? h('span', { class: 'bb-key-item' }, h('span', { class: 'bb-swatch bb-fc-swatch' }), 'Predicted peak') : null,
     ),
   );
-  return pl ? h('div', { class: 'bandbar-wrap' }, bar, stepLadder(pl, link.step, link.step_tomorrow, o ? weekdayAfter(o.tomorrow_date ?? o.at, o.tomorrow_date ? 0 : 1) : 'Tomorrow')) : bar;
+  return useLadder ? h('div', { class: 'bandbar-wrap' }, bar, stepLadder(pl, link.step, link.step_tomorrow, o ? weekdayAfter(o.tomorrow_date ?? o.at, o.tomorrow_date ? 0 : 1) : 'Tomorrow')) : bar;
 }
 
 /** The paddler scale as labelled chips: colour, name and the level each step starts at; the current step is highlighted. */
