@@ -289,10 +289,6 @@
   .col-side {
     gap: 16px;
   }
-
-  .mini-map {
-    height: 180px;
-  }
 }
 
 .block {

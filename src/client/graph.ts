@@ -38,6 +38,23 @@ function withAlpha(color: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+/**
+ * The cursor where the pointer is when the page is scaled with CSS zoom (the desktop river page zooms
+ * out to fit a short screen). uPlot measures the pointer in on-screen pixels but draws in the plot's
+ * own pixels, so under zoom 0.7 the cursor sat 30% short of the pointer. Worked out from the pointer
+ * event each time, so uPlot re-applying it to a position it already has gives the same answer.
+ */
+export function unzoomCursor(u: uPlot, left: number, top: number): [number, number] {
+  // uPlot's "pointer has left the plot" position.
+  if (left < 0 || top < 0) return [left, top];
+  const rect = u.over.getBoundingClientRect();
+  const scale = u.over.offsetWidth ? rect.width / u.over.offsetWidth : 1;
+  if (!scale || Math.abs(scale - 1) < 0.001) return [left, top];
+  const e = u.cursor.event;
+  if (e && typeof e.clientX === 'number') return [(e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale];
+  return [left / scale, top / scale];
+}
+
 const UK = 'Europe/London';
 const hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: UK, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: UK, weekday: 'short' });
@@ -337,7 +354,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
       height: plotHeight(),
       padding: [rain ? 14 + RAIN_STRIP : 14, 10, 0, 0],
       tzDate: (ts) => uPlot.tzDate(new Date(ts * 1000), UK),
-      cursor: { drag: { x: false, y: false, setScale: false }, points: { size: 8 } },
+      cursor: { drag: { x: false, y: false, setScale: false }, points: { size: 8 }, move: unzoomCursor },
       // No legend: its on/off box for the line only got in the way. The levels that matter are
       // labelled on the plot (the latest reading and the outlook).
       legend: { show: false },

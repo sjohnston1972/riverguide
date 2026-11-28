@@ -833,12 +833,31 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       zoom = 1;
       return;
     }
-    if (fromFull) zoom = 1;
-    for (;;) {
-      article.style.zoom = zoom === 1 ? '' : String(zoom);
-      if (zoom <= MIN_ZOOM || !overflowing()) break;
-      zoom = Math.max(MIN_ZOOM, Math.round((zoom - 0.03) * 100) / 100);
+    const apply = (z: number) => {
+      article.style.zoom = z === 1 ? '' : String(z);
+    };
+    // The current zoom still fits (new data, same window): nothing to do. Otherwise the largest zoom
+    // that fits, to the nearest 0.01, found by halving: at most six layouts instead of eleven.
+    if (!fromFull) {
+      apply(zoom);
+      if (!overflowing()) return;
     }
+    apply(1);
+    if (!overflowing()) {
+      zoom = 1;
+      return;
+    }
+    let lo = MIN_ZOOM; // assumed to fit (or the smallest allowed)
+    let hi = 1; // known not to fit
+    while (hi - lo > 0.01) {
+      const mid = Math.round(((lo + hi) / 2) * 100) / 100;
+      if (mid <= lo || mid >= hi) break;
+      apply(mid);
+      if (overflowing()) hi = mid;
+      else lo = mid;
+    }
+    zoom = lo;
+    apply(zoom);
   };
   let fitTimer = 0;
   const scheduleFit = (fromFull: boolean) => {

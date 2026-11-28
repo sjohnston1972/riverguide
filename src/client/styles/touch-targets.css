@@ -1,0 +1,39 @@
+/* ---------- Touch targets ----------
+   On touch screens, small controls get a larger invisible tap area (about 44 px) without changing how
+   they look or where anything sits: a transparent ::after that reaches past the control's edges. */
+@media (pointer: coarse) {
+  .river-head .back-link,
+  .now-graph-head .seg,
+  .vote {
+    position: relative;
+  }
+
+  .river-head .back-link::after,
+  .now-graph-head .seg::after,
+  .vote::after,
+  .river-pin::after {
+    content: '';
+    position: absolute;
+  }
+
+  /* 30 × 36 → 44 × 44. */
+  .river-head .back-link::after {
+    inset: -4px -7px;
+  }
+
+  /* 32 px tall → 44; side by side, so only up and down. */
+  .now-graph-head .seg::after {
+    inset: -6px 0;
+  }
+
+  /* 36 px tall → 44. */
+  .vote::after {
+    inset: -4px 0;
+  }
+
+  /* 16–18 px pins → about 40. Leaflet already places markers absolutely. */
+  .river-pin::after {
+    inset: -11px;
+    border-radius: 50%;
+  }
+}

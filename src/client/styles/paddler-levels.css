@@ -78,11 +78,6 @@
   height: 10px;
 }
 
-.hero-pills > .tomorrow-tag {
-  background: transparent;
-  border: 1px dashed var(--rule-strong);
-}
-
 /* Grade, length and character: a labelled strip along the band's bottom edge. */
 .hero-details {
   grid-column: 1 / -1;

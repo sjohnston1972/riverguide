@@ -113,10 +113,10 @@
 
   .river-list .river-item .fav-row {
     position: absolute;
-    top: 2px;
-    right: 2px;
-    width: 40px;
-    height: 40px;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
     margin: 0;
   }
 
@@ -221,6 +221,40 @@
     background: none;
     font-size: 0.8rem;
     font-weight: 600;
+  }
+
+  /* The row is the container for the narrow-tile rules below. */
+  .river-list .river-item {
+    container-type: inline-size;
+  }
+}
+
+/* A narrow tile (a 320 px phone, or large text): beside the level box there is room for the status
+   pill but not for "May be low tmrw". Tomorrow takes the full width of the bottom line, and the level
+   box is a little smaller so the pill isn't cut short. In em, so it follows the text size. */
+@container (max-width: 18em) {
+  .river-list .river-row:has(.tomorrow-tag) {
+    grid-template-areas:
+      'main main'
+      'status level'
+      'status level'
+      'tomorrow tomorrow';
+  }
+
+  .river-list .river-row:has(.tomorrow-tag):has(.very-high-for-gauge) {
+    grid-template-areas:
+      'main main'
+      'status level'
+      'tomorrow tomorrow';
+  }
+
+  .river-list .row-side .lvl {
+    padding: 5px 8px;
+    font-size: 1.4rem;
+  }
+
+  .river-list .spark {
+    width: 44px;
   }
 }
 

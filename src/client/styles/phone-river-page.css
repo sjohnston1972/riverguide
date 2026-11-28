@@ -166,9 +166,15 @@
     padding: 10px 8px 6px;
   }
 
-  /* Heading and period switch on one line, even on narrow phones. */
+  /* Heading and period switch on one line, even on narrow phones (tighter buttons below); with very
+     large text the switch drops under the heading rather than running off the card. */
+  .river-phone .panel-level > .now-graph {
+    container-type: inline-size;
+  }
+
   .river-phone .panel-level .now-graph-head {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
+    row-gap: 4px;
     padding-left: 4px;
   }
 
@@ -186,6 +192,17 @@
   .river-phone .panel-level .u-legend,
   .river-phone .panel-level .graph-key {
     font-size: 0.75rem;
+  }
+
+  /* A 320 px phone: the three periods a little tighter, so they fit beside the heading. */
+  @container (max-width: 17em) {
+    .river-phone .panel-level .now-graph-head {
+      gap: 4px;
+    }
+
+    .river-phone .panel-level .now-graph-head .seg {
+      padding: 0 7px;
+    }
   }
 
   .river-phone .panel-level .now-graph .graph-area {

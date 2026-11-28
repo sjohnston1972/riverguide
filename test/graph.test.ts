@@ -22,7 +22,7 @@ vi.mock('uplot', () => ({
 vi.mock('uplot/dist/uPlot.min.css', () => ({}));
 
 import type uPlot from 'uplot';
-import { levelGraph, timeFmt, xValues } from '../src/client/graph.ts';
+import { levelGraph, timeFmt, unzoomCursor, xValues } from '../src/client/graph.ts';
 
 const now = Date.parse('2026-11-28T12:00:00Z');
 const points: LevelPoint[] = Array.from({ length: 49 }, (_, i) => ({ t: new Date(now - (48 - i) * 3_600_000).toISOString(), v: 0.6 + i * 0.002 }));
@@ -86,5 +86,31 @@ describe('graph time formatting', () => {
     const fakePlot = { scales: { x: { min: 0, max: 14 * 86400 } } } as unknown as uPlot;
     const labels = xValues(14)(fakePlot, [Date.parse('2026-10-08T23:00:00Z') / 1000]);
     expect(labels).toEqual(['9 Oct']);
+  });
+});
+
+describe('graph cursor under CSS zoom', () => {
+  // A plot 600 px wide drawn at zoom 0.7: 420 px on screen, starting 100 px from the left.
+  const plotAt = (scale: number, event?: Partial<MouseEvent>) =>
+    ({
+      over: { offsetWidth: 600, getBoundingClientRect: () => ({ left: 100, top: 50, width: 600 * scale, height: 200 * scale }) },
+      cursor: { event },
+    }) as unknown as uPlot;
+
+  it('puts the cursor under the pointer when the page is zoomed out', () => {
+    // The pointer halfway across: 310 px on screen, 210 px into the plot on screen.
+    const u = plotAt(0.7, { clientX: 310, clientY: 120 });
+    expect(unzoomCursor(u, 210, 70)).toEqual([300, 100]);
+  });
+
+  it('gives the same answer when uPlot re-applies it to a position it already has', () => {
+    const u = plotAt(0.7, { clientX: 310, clientY: 120 });
+    const [l, t] = unzoomCursor(u, 210, 70);
+    expect(unzoomCursor(u, l, t)).toEqual([300, 100]);
+  });
+
+  it('leaves the cursor alone without zoom, and when the pointer has left the plot', () => {
+    expect(unzoomCursor(plotAt(1, { clientX: 310, clientY: 120 }), 210, 70)).toEqual([210, 70]);
+    expect(unzoomCursor(plotAt(0.7, { clientX: 0, clientY: 0 }), -10, -10)).toEqual([-10, -10]);
   });
 });
