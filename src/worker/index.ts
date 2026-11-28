@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { PublicConfig } from '../shared/types.ts';
 import { UpstreamError } from '../shared/upstream.ts';
 import { getGauge, getSection, listSections, weatherPoint } from './data.ts';
-import { cachedJson, purgeSections, sectionKey, sectionsKey } from './edgecache.ts';
+import { cachedJson, loraKey, purgeSections, releasesKey, sectionKey, sectionsKey } from './edgecache.ts';
 import { type AppEnv, flag } from './env.ts';
 import {
   SESSION_COOKIE,
@@ -19,8 +19,8 @@ import {
   verifySession,
   verifyTurnstile,
 } from './guard.ts';
-import { HISTORY_PERIODS, type HistoryPeriod, levelHistory, pollReadings, refreshGaugeMetadata, refreshRisingFallingIds } from './poll.ts';
-import { communityEnabled, registerCommunityRoutes } from './community.ts';
+import { HISTORY_PERIODS, type HistoryPeriod, levelHistory, pollReadings, refreshGaugeMetadata, refreshRisingFallingIds, thinHistory } from './poll.ts';
+import { communityEnabled, registerCommunityRoutes, retryReportLevels } from './community.ts';
 import { feedbackEnabled, registerFeedbackRoutes } from './feedback.ts';
 import { runDailyLearning } from './learning.ts';
 import { refreshFreshets } from './freshets.ts';
@@ -48,6 +48,18 @@ const API_MAX_BODY = 32 * 1024;
 const tooLarge = (c: Context<HonoEnv>) => c.json({ error: 'too_large', message: 'That request is too large.' }, 413);
 const chatBodyLimit = bodyLimit({ maxSize: CHAT_MAX_BODY, onError: tooLarge });
 const apiBodyLimit = bodyLimit({ maxSize: API_MAX_BODY, onError: tooLarge });
+app.use('/api/*', async (c, next) => {
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+    const origin = c.req.header('origin');
+    const site = c.req.header('sec-fetch-site');
+    if ((origin && origin !== new URL(c.req.url).origin) || site === 'cross-site' || site === 'same-site') {
+      return c.json({ error: 'forbidden', message: 'Please send this from River Guide.' }, 403);
+    }
+  }
+  await next();
+});
 app.use('/api/*', (c, next) => (c.req.path === '/api/chat' ? chatBodyLimit : apiBodyLimit)(c, next));
 
 app.onError((err, c) => {
@@ -94,13 +106,11 @@ app.get('/api/sections', async (c) => {
 });
 
 app.get('/api/releases', async (c) => {
-  c.header('cache-control', 'public, max-age=300');
-  return c.json(await releasesOverview(c.env.DB));
+  return (await cachedJson(c.req.raw, releasesKey(), 300, c.executionCtx as ExecutionContext, () => releasesOverview(c.env.DB)))!;
 });
 
-app.get('/api/tides/lora', (c) => {
-  c.header('cache-control', 'public, max-age=900');
-  return c.json(loraOverview(60));
+app.get('/api/tides/lora', async (c) => {
+  return (await cachedJson(c.req.raw, loraKey(), 900, c.executionCtx as ExecutionContext, async () => loraOverview(60)))!;
 });
 
 const limitPublicReads = async (c: Context<HonoEnv>, next: () => Promise<void>) => {
@@ -130,10 +140,10 @@ app.get('/api/gauges/:no/history', limitPublicReads, async (c) => {
   const no = c.req.param('no');
   const g = no ? await getGauge(c.env.DB, no) : null;
   if (!g) return c.json({ error: 'Not found' }, 404);
-  const history = await levelHistory(g.station_no, g.ts_id, period, c.executionCtx as ExecutionContext);
+  const history = await levelHistory(g.station_no, g.ts_id, period, c.executionCtx as ExecutionContext, (points) => retryReportLevels(c.env.DB, g.station_no, points));
   // The outage fallback is re-checked with SEPA every 2 minutes (poll.ts), so browsers mustn't hold it for longer.
   c.header('cache-control', `public, max-age=${history.unavailable ? 60 : 300}`);
-  return c.json(history);
+  return c.json({ ...history, points: thinHistory(history.points) });
 });
 
 app.get('/api/gauges/:no/rain', limitPublicReads, async (c) => {
@@ -231,12 +241,16 @@ export default {
           console.log(`SEPA rising/falling ids refreshed: ${await refreshRisingFallingIds(env.DB)}`);
         })().catch((e) => console.error('gauge metadata refresh failed', e)),
       );
+      for (const table of ['deleted_report_usage', 'feedback_usage']) {
+        ctx.waitUntil(env.DB.prepare(`DELETE FROM ${table} WHERE day < date('now')`).run()
+          .catch((e) => console.error(`daily usage prune failed for ${table}`, e)));
+      }
       ctx.waitUntil(pruneChatUsage(env.DB).then((n) => n && console.log(`chat usage rows deleted: ${n}`), (e) => console.error('chat usage prune failed', e)));
       ctx.waitUntil(
         refreshFreshets(env.DB).then(
           async (n) => {
             console.log(`dam releases refreshed: ${n}`);
-            await purgeSections();
+            await Promise.all([purgeSections(), caches.default.delete(releasesKey())]);
           },
           (e) => console.error('dam releases refresh failed', e),
         ),
@@ -249,6 +263,7 @@ export default {
       (async () => {
         if (await env.DB.prepare('SELECT 1 FROM freshets LIMIT 1').first()) return;
         console.log(`dam releases loaded: ${await refreshFreshets(env.DB)}`);
+        await caches.default.delete(releasesKey());
       })().catch((e) => console.error('dam releases load failed', e)),
     );
     // Levels, trends and (hourly, or after UK midnight) rain, then outlooks, in one pass.

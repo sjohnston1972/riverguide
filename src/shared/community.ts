@@ -85,8 +85,13 @@ export function splitLevel(below: CalibrationPoint[], above: CalibrationPoint[],
   for (let i = 1; i < levels.length; i++) candidates.push((levels[i - 1] + levels[i]) / 2);
   candidates.push(levels[levels.length - 1] + 0.01);
 
-  const cost = (t: number) =>
-    below.reduce((s, p) => s + (p.level >= t ? p.weight : 0), 0) + above.reduce((s, p) => s + (p.level < t ? p.weight : 0), 0);
+  const cost = (t: number) => {
+    const byPerson = new Map<string, number>();
+    for (const p of [...below.filter((p) => p.level >= t), ...above.filter((p) => p.level < t)]) {
+      byPerson.set(p.person, Math.min(4, (byPerson.get(p.person) ?? 0) + p.weight));
+    }
+    return [...byPerson.values()].reduce((sum, weight) => sum + weight, 0);
+  };
   const costs = candidates.map(cost);
   const best = Math.min(...costs);
   if (estimate != null && cost(estimate) === 0) return estimate;
@@ -150,8 +155,10 @@ export function deriveBand(
   };
 }
 
+export const REPORT_LEVEL_GAP_MS = 30 * 60_000;
+
 /** Gauge level nearest to time `t` (ms), if a reading exists within `maxGapMs`. */
-export function levelAt(points: Array<{ t: string; v: number }>, t: number, maxGapMs = 2 * 3_600_000): number | null {
+export function levelAt(points: Array<{ t: string; v: number }>, t: number, maxGapMs = REPORT_LEVEL_GAP_MS): number | null {
   let best: { gap: number; v: number } | null = null;
   for (const p of points) {
     const gap = Math.abs(Date.parse(p.t) - t);

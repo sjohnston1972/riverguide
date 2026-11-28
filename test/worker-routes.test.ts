@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../src/worker/env.ts';
+import { getSection, listSections } from '../src/worker/data.ts';
 import worker from '../src/worker/index.ts';
 import { type FakeD1, sqliteD1 } from './sqlite-d1.ts';
 
@@ -157,4 +158,74 @@ it.each([
   await worker.scheduled({ cron: '22 6,7 * * *', scheduledTime: Date.parse(iso), noRetry: () => {} }, env(), c);
   expect(c.pending).toHaveLength(runs ? 1 : 0);
   await Promise.all(c.pending);
+});
+
+it('sets API security headers on errors and rejects cross-origin writes', async () => {
+  for (const headers of [{ origin: 'https://elsewhere.test' }, { 'sec-fetch-site': 'cross-site' }]) {
+    const res = await post('/api/feedback', '{}', headers as Record<string, string>);
+    expect(res.status).toBe(403);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+  }
+  expect((await post('/api/feedback', '{}', { origin: 'https://riverguide.test' })).status).toBe(503);
+});
+
+it('caps feedback daily before sending it to GitHub', async () => {
+  const fetcher = vi.fn(async () => new Response(null, { status: 201 }));
+  vi.stubGlobal('fetch', fetcher);
+  const bindings = env({
+    GITHUB_FEEDBACK_TOKEN: 'test', FEEDBACK_REPO: 'test/feedback',
+    COMMUNITY_LIMITER: { limit: async () => ({ success: true }) },
+  });
+  const load = (host: string, ip: string) => worker.fetch(new Request(`http://${host}/api/feedback`, {
+    method: 'POST', headers: { 'cf-connecting-ip': ip },
+    body: JSON.stringify({ kind: 'bug', message: 'Example feedback' }),
+  }), bindings, ctx());
+  expect((await load('riverguide.test', '2001:db8::1')).status).toBe(503);
+  for (let i = 0; i < 5; i++) expect((await load('localhost', '2001:db8::1')).status).toBe(201);
+  expect((await load('localhost', '2001:db8::2')).status).toBe(429);
+  expect((await load('localhost', '2001:db8:0:1::1')).status).toBe(201);
+  expect(fetcher).toHaveBeenCalledTimes(6);
+});
+
+it('serves schedules from the edge cache on subsequent requests', async () => {
+  const store = new Map<string, Response>();
+  vi.stubGlobal('caches', { default: {
+    match: async (req: Request) => store.get(req.url)?.clone(),
+    put: async (req: Request, res: Response) => { store.set(req.url, res); },
+  } });
+  const prepare = vi.spyOn(fake, 'prepare');
+  for (const path of ['/api/releases', '/api/tides/lora']) {
+    const c = ctx();
+    const load = (tag?: string) => worker.fetch(new Request('https://riverguide.test' + path, {
+      headers: tag ? { 'if-none-match': tag } : {},
+    }), env(), c);
+    const first = await load();
+    expect(first.status).toBe(200);
+    await Promise.all(c.pending);
+    expect((await load(first.headers.get('etag')!)).status).toBe(304);
+  }
+  expect(prepare).toHaveBeenCalledTimes(2);
+});
+
+it('reads the linked gauges and nearby candidates, and reads gauges once for the list', async () => {
+  fake.sql.exec(`INSERT INTO sections (slug, name, river, region, grade_text, ukrgb_url, lat, lon)
+    VALUES ('run', 'Run', 'River', 'Region', '2', '', 57, -5);
+    INSERT INTO gauges (station_no, name, lat, lon, ts_id, recent) VALUES
+      ('linked', 'Linked', 56, -5, 't1', '[[100,0.5]]'),
+      ('near', 'Near', 57, -5.3, 't2', NULL),
+      ('corner', 'Outside 20 km', 57.17, -5.3, 't3', NULL);
+    INSERT INTO section_gauges (slug, station_no, relation, basis, confidence, reason)
+      VALUES ('run', 'linked', 'on-section', 'manual', 'high', 'test');`);
+  const prepare = vi.spyOn(fake, 'prepare');
+  const db = fake as unknown as D1Database;
+  const page = await getSection(db, 'run');
+  expect(page?.detail.links.map((g) => g.station_no)).toEqual(['linked']);
+  expect(page?.detail.nearby_gauges.map((g) => g.station_no)).toEqual(['near']);
+  expect(prepare.mock.calls.some(([sql]) => sql.includes('lat BETWEEN'))).toBe(true);
+  expect(prepare.mock.calls.some(([sql]) => sql.includes('SELECT DISTINCT source'))).toBe(false);
+  prepare.mockClear();
+  const list = await listSections(db);
+  expect(list[0].recent?.levels).toEqual([0.5]);
+  expect(prepare.mock.calls.filter(([sql]) => sql.includes('FROM gauges'))).toHaveLength(1);
 });

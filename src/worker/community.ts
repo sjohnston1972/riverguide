@@ -2,13 +2,13 @@
 
 import type { Context, Hono } from 'hono';
 import { z } from 'zod/mini';
-import { BAND_RULES, type CalibrationPoint, deriveBand, evidenceOf, levelAt, VERDICTS, type Verdict } from '../shared/community.ts';
+import { BAND_RULES, type CalibrationPoint, deriveBand, evidenceOf, levelAt, REPORT_LEVEL_GAP_MS, VERDICTS, type Verdict } from '../shared/community.ts';
 import { ukToday } from '../shared/status.ts';
-import type { CommunityReport, CommunityReports } from '../shared/types.ts';
+import type { CommunityReport, CommunityReports, LevelHistory } from '../shared/types.ts';
 import { getGauge, headlineStation } from './data.ts';
 import { purgeSections } from './edgecache.ts';
 import { type AppEnv, flag } from './env.ts';
-import { DEVICE_COOKIE, deviceCookie, ipHash, ipNetwork, readCookie, signDevice, today, verifyDevice, verifyTurnstile } from './guard.ts';
+import { DEVICE_COOKIE, deviceCookie, ipHash, ipNetwork, localTurnstileBypass, readCookie, signDevice, today, verifyDevice, verifyTurnstile } from './guard.ts';
 import { levelHistory } from './poll.ts';
 
 const MAX_REPORTS_PER_IP_PER_DAY = 10;
@@ -79,16 +79,21 @@ async function calibrationPoints(db: D1Database, slug: string, stationNo: string
 /** Recompute (or remove) the community band for each gauge a section has reports against. */
 export async function recomputeBands(db: D1Database, slug: string): Promise<void> {
   const { results: stations } = await db
-    .prepare('SELECT DISTINCT station_no FROM reports WHERE slug = ? AND station_no IS NOT NULL')
-    .bind(slug)
-    .all<{ station_no: string }>();
+    .prepare(`SELECT station_no, max(has_band) AS has_band FROM (
+      SELECT station_no, 0 AS has_band FROM reports
+      WHERE slug = ? AND station_no IS NOT NULL AND hidden = 0 AND level IS NOT NULL
+      UNION ALL SELECT station_no, 1 FROM community_bands WHERE slug = ?
+    ) GROUP BY station_no`)
+    .bind(slug, slug)
+    .all<{ station_no: string; has_band: number }>();
   const stmts: D1PreparedStatement[] = [];
-  for (const { station_no } of stations) {
+  for (const { station_no, has_band } of stations) {
     const est = await db
       .prepare(`SELECT min_level, max_level FROM section_gauges WHERE slug = ? AND station_no = ? AND basis != 'manual'`)
       .bind(slug, station_no)
       .first<{ min_level: number | null; max_level: number | null }>();
     const band = deriveBand(await calibrationPoints(db, slug, station_no), { min: est?.min_level ?? null, max: est?.max_level ?? null });
+    if (!band && !has_band) continue;
     stmts.push(
       band
         ? db
@@ -96,15 +101,36 @@ export async function recomputeBands(db: D1Database, slug: string): Promise<void
               `INSERT INTO community_bands (slug, station_no, min_level, max_level, reports, people, confidence, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(slug, station_no) DO UPDATE SET min_level = excluded.min_level, max_level = excluded.max_level,
-                 reports = excluded.reports, people = excluded.people, confidence = excluded.confidence, updated_at = excluded.updated_at`,
+                 reports = excluded.reports, people = excluded.people, confidence = excluded.confidence, updated_at = excluded.updated_at
+               WHERE community_bands.min_level IS NOT excluded.min_level OR community_bands.max_level IS NOT excluded.max_level
+                 OR community_bands.reports IS NOT excluded.reports OR community_bands.people IS NOT excluded.people
+                 OR community_bands.confidence IS NOT excluded.confidence`,
             )
             .bind(slug, station_no, band.min_level, band.max_level, band.reports, band.people, band.confidence, new Date().toISOString())
         : db.prepare('DELETE FROM community_bands WHERE slug = ? AND station_no = ?').bind(slug, station_no),
     );
   }
-  if (stmts.length) await db.batch(stmts);
+  const changes = stmts.length ? await db.batch(stmts) : [];
   // A band change moves statuses on the list and this section's page.
-  if (stmts.length) await purgeSections(slug);
+  if (changes.some((r) => r.meta.changes)) await purgeSections(slug);
+}
+
+// Retry when a normal history request already brought back fresh readings.
+export async function retryReportLevels(db: D1Database, station: string, points: LevelHistory['points']): Promise<void> {
+  const from = new Date(Date.parse(points[0].t) - REPORT_LEVEL_GAP_MS).toISOString();
+  const to = new Date(Date.parse(points[points.length - 1].t) + REPORT_LEVEL_GAP_MS).toISOString();
+  const { results } = await db.prepare(
+    `SELECT id, slug, paddled_at FROM reports
+     WHERE station_no = ? AND level IS NULL AND hidden = 0 AND paddled_at BETWEEN ? AND ?`,
+  ).bind(station, from, to).all<{ id: string; slug: string; paddled_at: string }>();
+  const affected = new Set<string>();
+  for (const r of results) {
+    const level = levelAt(points, Date.parse(r.paddled_at));
+    if (level == null) continue;
+    const saved = await db.prepare('UPDATE reports SET level = ? WHERE id = ? AND level IS NULL').bind(level, r.id).run();
+    if (saved.meta.changes) affected.add(r.slug);
+  }
+  for (const slug of affected) await recomputeBands(db, slug);
 }
 
 interface ReportRow {
@@ -213,6 +239,7 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
     const limited = await overLimit(c);
     if (limited) return limited;
     const { token } = await c.req.json<{ token?: string }>().catch(() => ({ token: undefined }));
+    if (!c.env.TURNSTILE_SECRET && !localTurnstileBypass(c.req.url)) return c.json(disabled, 503);
     if (c.env.TURNSTILE_SECRET) {
       const ok = typeof token === 'string' && (await verifyTurnstile(c.env.TURNSTILE_SECRET, token, c.req.header('cf-connecting-ip') ?? null));
       if (!ok) return c.json({ error: 'verify', message: 'Verification failed. Please try again.' }, 403);
@@ -244,43 +271,72 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
     const paddledAt = new Date(when).toISOString();
     const ipH = await ipHash(env.SESSION_SECRET!, ip);
 
-    // One report per device per section per UK day. Candidates within a day either side, then compared by UK day.
-    const [nearby, todayCount] = await Promise.all([
-      env.DB.prepare('SELECT paddled_at FROM reports WHERE slug = ? AND device = ? AND hidden = 0 AND paddled_at BETWEEN ? AND ?')
-        .bind(slug, device, new Date(when - 86_400_000).toISOString(), new Date(when + 86_400_000).toISOString())
-        .all<{ paddled_at: string }>(),
-      env.DB.prepare('SELECT count(*) AS n FROM reports WHERE ip_hash = ? AND created_at >= ?').bind(ipH, today()).first<{ n: number }>(),
-    ]);
-    const sameDay = nearby.results.some((r) => ukDay(r.paddled_at) === ukDay(paddledAt));
-    if (sameDay) return c.json({ error: 'duplicate', message: "You've already reported this section for that day. Delete it first to change it." }, 409);
-    if ((todayCount?.n ?? 0) >= MAX_REPORTS_PER_IP_PER_DAY) {
-      return c.json({ error: 'quota', message: 'Daily report limit reached. Thanks for contributing — try again tomorrow.' }, 429);
-    }
+    const day = ukDay(paddledAt);
+    const dayStart = (date: string) => {
+      const midnight = Date.parse(date);
+      const earlier = new Date(midnight - 3_600_000).toISOString();
+      return ukDay(earlier) === date ? earlier : new Date(midnight).toISOString();
+    };
+    const from = dayStart(day);
+    const to = dayStart(new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10));
+    const createdAt = new Date(now).toISOString();
+    const quotaDay = today(new Date(now));
+    const checks = `SELECT EXISTS (
+        SELECT 1 FROM reports WHERE slug = ? AND (device = ? OR ip_hash = ?)
+          AND hidden = 0 AND paddled_at >= ? AND paddled_at < ?
+      ) AS duplicate,
+      (SELECT count(*) FROM reports WHERE ip_hash = ? AND created_at >= ?) +
+      COALESCE((SELECT count FROM deleted_report_usage WHERE day = ? AND ip_hash = ?), 0) AS used`;
+    const limits = [slug, device, ipH, from, to, ipH, quotaDay, quotaDay, ipH];
+    const rejected = async () => {
+      const state = await env.DB.prepare(checks).bind(...limits).first<{ duplicate: number; used: number }>();
+      if (state?.duplicate) return c.json({ error: 'duplicate', message: "You've already reported this section for that day. Delete it first to change it." }, 409);
+      if ((state?.used ?? 0) >= MAX_REPORTS_PER_IP_PER_DAY) {
+        return c.json({ error: 'quota', message: 'Daily report limit reached. Please try again tomorrow.' }, 429);
+      }
+      return null;
+    };
+    // Skip the SEPA lookup when the report would already be rejected.
+    const preflight = await rejected();
+    if (preflight) return preflight;
 
     // Record the headline gauge's level at the time paddled.
     const station = found.station_no;
     let level: number | null = null;
-    if (station) {
-      const g = await getGauge(env.DB, station);
+    const gauge = station ? await getGauge(env.DB, station) : null;
+    if (gauge) {
       // If SEPA is down the report is still kept, just without a level (so it doesn't count towards a band).
-      if (g) {
-        try {
-          level = levelAt((await levelHistory(g.station_no, g.ts_id, 'P7D', c.executionCtx as ExecutionContext)).points, when);
-        } catch (e) {
-          console.error('report level lookup failed', e);
-        }
+      try {
+        const history = await levelHistory(gauge.station_no, gauge.ts_id, 'P7D', c.executionCtx as ExecutionContext,
+          (points) => retryReportLevels(env.DB, gauge.station_no, points), true);
+        level = levelAt(history.points, when);
+      } catch (e) {
+        console.error('report level lookup failed', e);
       }
     }
 
     const id = crypto.randomUUID();
-    await env.DB.prepare(
-      `INSERT INTO reports (id, slug, station_no, paddled_at, level, verdict, note, device, ip_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    const note = cleanNote(parsed.data.note);
+    const saved = await env.DB.prepare(
+      `WITH limits AS (${checks})
+       INSERT INTO reports (id, slug, station_no, paddled_at, level, verdict, note, device, ip_hash, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM limits
+       WHERE duplicate = 0 AND used < ${MAX_REPORTS_PER_IP_PER_DAY}`,
     )
-      .bind(id, slug, station, paddledAt, level, parsed.data.verdict, cleanNote(parsed.data.note), device, ipH, new Date().toISOString())
+      .bind(...limits, id, slug, station, paddledAt, level, parsed.data.verdict, note, device, ipH, createdAt)
       .run();
-    await recomputeBands(env.DB, slug);
-    const report = await getReport(env.DB, id, device);
+    if (!saved.meta.changes) {
+      return (await rejected()) ?? c.json({ error: 'rate', message: 'Please try again.' }, 409);
+    }
+    try {
+      await recomputeBands(env.DB, slug);
+    } catch (e) {
+      console.error('report saved but band refresh failed', e);
+    }
+    const report: CommunityReport = {
+      id, station_no: station, gauge_name: gauge?.name ?? null, paddled_at: paddledAt, level,
+      verdict: parsed.data.verdict, note, created_at: createdAt, agrees: 0, disagrees: 0, my_vote: 0, mine: true,
+    };
     return c.json({ report }, 201);
   });
 
@@ -292,8 +348,12 @@ export function registerCommunityRoutes(app: Hono<{ Bindings: AppEnv }>): void {
     const row = await c.env.DB.prepare('SELECT slug, device FROM reports WHERE id = ?').bind(c.req.param('id')).first<{ slug: string; device: string }>();
     if (!row) return c.json({ error: 'Not found' }, 404);
     if (!device || row.device !== device) return c.json({ error: 'forbidden', message: 'You can only delete your own reports.' }, 403);
-    await c.env.DB.prepare('UPDATE reports SET hidden = 1 WHERE id = ?').bind(c.req.param('id')).run();
-    await recomputeBands(c.env.DB, row.slug);
+    await c.env.DB.prepare('DELETE FROM reports WHERE id = ?').bind(c.req.param('id')).run();
+    try {
+      await recomputeBands(c.env.DB, row.slug);
+    } catch (e) {
+      console.error('report deleted but band refresh failed', e);
+    }
     return c.json({ ok: true });
   });
 

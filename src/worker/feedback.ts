@@ -6,9 +6,10 @@ import type { Hono } from 'hono';
 import { z } from 'zod/mini';
 import { FEEDBACK_KINDS, type FeedbackKind } from '../shared/feedback.ts';
 import type { AppEnv } from './env.ts';
-import { ipHash, verifyTurnstile } from './guard.ts';
+import { ipHash, ipNetwork, localTurnstileBypass, today, verifyTurnstile } from './guard.ts';
 
 export const MAX_FEEDBACK_LENGTH = 4000;
+const MAX_FEEDBACK_PER_IP_PER_DAY = 5;
 
 export const feedbackEnabled = (env: AppEnv) => Boolean(env.GITHUB_FEEDBACK_TOKEN && env.FEEDBACK_REPO);
 
@@ -84,9 +85,9 @@ export function feedbackIssue(f: FeedbackIssueInput): { title: string; body: str
 export function registerFeedbackRoutes(app: Hono<{ Bindings: AppEnv }>): void {
   app.post('/api/feedback', async (c) => {
     const env = c.env;
-    if (!feedbackEnabled(env)) return c.json({ error: 'disabled', message: 'Feedback is switched off at the moment.' }, 503);
+    if (!feedbackEnabled(env) || (!env.TURNSTILE_SECRET && !localTurnstileBypass(c.req.url))) return c.json({ error: 'disabled', message: 'Feedback is switched off at the moment.' }, 503);
     const ip = c.req.header('cf-connecting-ip') ?? 'local';
-    if (!(await env.COMMUNITY_LIMITER.limit({ key: `feedback:${ip}` })).success) {
+    if (!(await env.COMMUNITY_LIMITER.limit({ key: `feedback:${ipNetwork(ip)}` })).success) {
       return c.json({ error: 'rate', message: 'Slow down a little — try again in a minute.' }, 429);
     }
     const parsed = FeedbackBody.safeParse(await c.req.json().catch(() => null));
@@ -103,6 +104,14 @@ export function registerFeedbackRoutes(app: Hono<{ Bindings: AppEnv }>): void {
       if (!ok) return c.json({ error: 'verify', message: 'Verification failed. Please try again.' }, 403);
     }
 
+    const hash = await ipHash(env.SESSION_SECRET ?? env.GITHUB_FEEDBACK_TOKEN!, ip);
+    const used = await env.DB.prepare(
+      `INSERT INTO feedback_usage (day, ip_hash, count) VALUES (?, ?, 1)
+       ON CONFLICT(day, ip_hash) DO UPDATE SET count = count + 1 WHERE count < ?
+       RETURNING count`,
+    ).bind(today(), hash, MAX_FEEDBACK_PER_IP_PER_DAY).first<{ count: number }>();
+    if (!used) return c.json({ error: 'quota', message: 'Daily feedback limit reached. Please try again tomorrow.' }, 429);
+
     const issue = feedbackIssue({
       kind,
       message,
@@ -110,7 +119,7 @@ export function registerFeedbackRoutes(app: Hono<{ Bindings: AppEnv }>): void {
       page: parsed.data.page,
       screen: parsed.data.screen,
       userAgent: c.req.header('user-agent'),
-      sender: env.SESSION_SECRET ? (await ipHash(env.SESSION_SECRET, ip)).slice(0, 8) : null,
+      sender: env.SESSION_SECRET ? hash.slice(0, 8) : null,
       sentAt: new Date(),
     });
     const res = await fetch(`https://api.github.com/repos/${env.FEEDBACK_REPO}/issues`, {

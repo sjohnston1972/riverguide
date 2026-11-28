@@ -84,7 +84,7 @@ describe('levelAt', () => {
   ];
   it('picks the nearest reading within the window', () => {
     expect(levelAt(pts, Date.parse('2026-10-06T10:40:00Z'))).toBe(0.9);
-    expect(levelAt(pts, Date.parse('2026-10-06T16:00:00Z'))).toBeNull();
+    expect(levelAt(pts, Date.parse('2026-10-06T11:45:00Z'))).toBeNull();
   });
 });
 
@@ -107,4 +107,11 @@ it('keeps an estimate that separates reports, including a single opposite-side r
   const points = [...runnable, p(0.3, 'too_low')];
   expect(deriveBand(points, { min: 0.9, max: 1.6 })?.min_level).toBe(0.9);
   expect(deriveBand([...points, p(0.4, 'too_low')], { min: 0.9, max: 1.6 })?.min_level).toBe(0.9);
+});
+
+it('caps the combined weight of repeated reports by one person', () => {
+  const outlier = p(2, 'too_low', { person: 'repeat', weight: 4 });
+  const below = [p(0.5, 'too_low', { person: 'low' }), outlier, { ...outlier }];
+  const above = [p(1, 'good', { person: 'a', weight: 3 }), p(1.5, 'good', { person: 'b', weight: 3 })];
+  expect(splitLevel(below, above)).toBe(0.75);
 });

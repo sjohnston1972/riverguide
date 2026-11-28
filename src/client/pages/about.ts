@@ -52,8 +52,8 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
     h(
       'ul',
       null,
-      h('li', null, h('strong', null, 'Reports and votes: '), 'what you submit, with your device id and a scrambled (hashed) form of your IP address, used to count each person once and to block abuse. Kept while the report is up. You can delete your own reports from the same device.'),
-      h('li', null, h('strong', null, 'Feedback: '), 'your message, your email address if you give one, your browser type and screen size, the page you came from and a hashed IP address. Kept privately on GitHub (servers in the US) and deleted within 12 months of being dealt with.'),
+      h('li', null, h('strong', null, 'Reports and votes: '), 'what you submit, with your device id and a scrambled (hashed) form of your IP address, used to count each person once and to block abuse. Kept while the report is up. You can delete your own reports from the same device. For the daily limit, we keep a hashed IP address and a count of reports deleted that day until the next morning.'),
+      h('li', null, h('strong', null, 'Feedback: '), 'your message, your email address if you give one, your browser type and screen size, the page you came from and a hashed IP address. We keep a hashed IP address and a count for the daily limit until the next morning. Feedback is kept privately on GitHub (servers in the US) and deleted within 12 months of being dealt with.'),
       chatPrivacy,
       h('li', null, h('strong', null, 'Server logs: '), 'Cloudflare, which hosts River Guide, logs requests, which can include IP addresses. The logs are deleted within a week.'),
     ),

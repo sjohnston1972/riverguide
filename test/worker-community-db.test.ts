@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getReport, listReports } from '../src/worker/community.ts';
+import { getReport, listReports, recomputeBands } from '../src/worker/community.ts';
 import type { AppEnv } from '../src/worker/env.ts';
-import { DEVICE_COOKIE, signDevice } from '../src/worker/guard.ts';
+import { DEVICE_COOKIE, ipHash, signDevice, verifyDevice } from '../src/worker/guard.ts';
 import worker from '../src/worker/index.ts';
 import type { CommunityReport } from '../src/shared/types.ts';
 import { type FakeD1, sqliteD1 } from './sqlite-d1.ts';
@@ -99,4 +99,105 @@ describe('displayed vote counts', () => {
     const body = (await res.json()) as { reports: CommunityReport[] };
     expect(body.reports[0]).toMatchObject({ id: 'r', agrees: 0, disagrees: 1 });
   });
+});
+
+it('deletes the report and its votes and flags while keeping only the daily count', async () => {
+  const device = await signDevice(SECRET);
+  fake.sql.exec('PRAGMA foreign_keys = ON');
+  addReport('owned', { hoursAgo: 1, device: (await verifyDevice(SECRET, device))! });
+  addVote('owned', 'another', 1, null);
+  fake.sql.exec("INSERT INTO report_flags (report_id, device, created_at) VALUES ('owned', 'another', datetime('now'))");
+  expect((await call('DELETE', '/api/reports/owned', device)).status).toBe(200);
+  for (const table of ['reports', 'report_votes', 'report_flags']) {
+    expect(fake.sql.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n).toBe(0);
+  }
+  expect(fake.sql.prepare('SELECT count FROM deleted_report_usage').get()?.count).toBe(1);
+});
+
+it('allows only one concurrent report for a section and day from the same connection', async () => {
+  const devices = await Promise.all([signDevice(SECRET), signDevice(SECRET)]);
+  const body = { verdict: 'good', paddled_at: new Date().toISOString() };
+  const results = await Promise.all(devices.map((device) => call('POST', `/api/sections/${SLUG}/reports`, device, body)));
+  expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+});
+
+it('counts deleted reports against the daily quota and admits only one concurrent request at the limit', async () => {
+  for (const slug of ['another-river', 'third-river']) {
+    fake.sql.prepare("INSERT INTO sections (slug, name, river, region, grade_text, ukrgb_url) VALUES (?, 'Test', 'Test', 'Test', '3', '')").run(slug);
+  }
+  const hash = await ipHash(SECRET, 'local');
+  fake.sql.prepare("INSERT INTO deleted_report_usage (day, ip_hash, count) VALUES (date('now'), ?, 9)").run(hash);
+  const device = await signDevice(SECRET);
+  const body = { verdict: 'good', paddled_at: new Date().toISOString() };
+  const results = await Promise.all(['another-river', 'third-river']
+    .map((slug) => call('POST', `/api/sections/${slug}/reports`, device, body)));
+  expect(results.map((res) => res.status).sort()).toEqual([201, 429]);
+});
+
+it('returns the saved report when recalculating the band fails', async () => {
+  const original = fake.prepare;
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(fake, 'prepare').mockImplementation((query) => {
+    if (query.includes('max(has_band)')) throw new Error('test band failure');
+    return original(query);
+  });
+  try {
+    const res = await call('POST', `/api/sections/${SLUG}/reports`, await signDevice(SECRET), {
+      verdict: 'good', paddled_at: new Date().toISOString(),
+    });
+    expect(res.status).toBe(201);
+    const { report } = (await res.json()) as { report: CommunityReport };
+    expect(await getReport(db, report.id, null)).toMatchObject({ verdict: 'good' });
+  } finally {
+    error.mockRestore();
+  }
+});
+
+it('keeps an unchanged band without writing or purging the cache', async () => {
+  const purge = vi.fn(async () => true);
+  vi.stubGlobal('caches', { default: { delete: purge } });
+  for (let i = 0; i < 5; i++) addReport(`band-${i}`, { hoursAgo: 12 + i * 24 });
+  fake.sql.exec(`UPDATE reports SET station_no = '1', level = 1;
+    UPDATE reports SET verdict = 'too_low', level = 0.5 WHERE id IN ('band-0', 'band-1');`);
+  await recomputeBands(db, SLUG);
+  expect(purge).toHaveBeenCalledTimes(2);
+  fake.sql.exec("UPDATE community_bands SET updated_at = 'unchanged'");
+  await recomputeBands(db, SLUG);
+  expect(fake.sql.prepare('SELECT updated_at FROM community_bands').get()?.updated_at).toBe('unchanged');
+  expect(purge).toHaveBeenCalledTimes(2);
+});
+
+it('uses raw cached readings for reports and retries missing levels on a fresh graph request', async () => {
+  fake.sql.exec(`INSERT INTO gauges (station_no, name, lat, lon, ts_id) VALUES ('1', 'Test gauge', 57, -5, 't1');
+    INSERT INTO section_gauges (slug, station_no, relation, basis, confidence, reason)
+    VALUES ('${SLUG}', '1', 'on-section', 'manual', 'high', 'test');`);
+  const end = Date.now() - HOUR;
+  const points = Array.from({ length: 450 }, (_, i) => [new Date(end - (449 - i) * 900_000).toISOString(), i === 301 ? 2 : i === 303 ? 0 : 1]);
+  const paddledAt = points[301][0] as string;
+  addReport('missing', { hoursAgo: 1 });
+  fake.sql.prepare("UPDATE reports SET station_no = '1', paddled_at = ? WHERE id = 'missing'").run(paddledAt);
+  const store = new Map<string, Response>();
+  vi.stubGlobal('caches', { default: {
+    match: async (req: Request) => store.get(req.url)?.clone(),
+    put: async (req: Request, res: Response) => { store.set(req.url, res); },
+  } });
+  const fetcher = vi.fn(async () => Response.json([{ ts_id: 't1', data: points }]));
+  vi.stubGlobal('fetch', fetcher);
+  const pending: Promise<unknown>[] = [];
+  const history = await worker.fetch(new Request('https://riverguide.test/api/gauges/1/history?period=P7D'),
+    { ...env(), PUBLIC_READ_LIMITER: { limit: async () => ({ success: true }) } } as AppEnv,
+    { ...ctx, waitUntil: (task: Promise<unknown>) => pending.push(task) } as ExecutionContext);
+  expect(history.status).toBe(200);
+  const graph = await history.json() as { points: Array<{ t: string; v: number }> };
+  expect(graph.points.some((p) => p.t === points[302][0])).toBe(false);
+  expect(Math.max(...graph.points.map((p) => p.v))).toBe(2);
+  await Promise.all(pending);
+  expect((await getReport(db, 'missing', null))?.level).toBe(2);
+  // This exact reading falls between the graph bucket extremes.
+  const res = await call('POST', `/api/sections/${SLUG}/reports`, await signDevice(SECRET), {
+    verdict: 'good', paddled_at: points[302][0],
+  });
+  expect(res.status).toBe(201);
+  expect((await res.json() as { report: CommunityReport }).report.level).toBe(1);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
