@@ -1,14 +1,14 @@
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { STALE_AFTER_MS } from '../shared/status.ts';
 import type { PublicConfig } from '../shared/types.ts';
 import { UpstreamError } from '../shared/upstream.ts';
-import { getGauge, getSection, listSections } from './data.ts';
+import { getGauge, getSection, listSections, weatherPoint } from './data.ts';
 import { cachedJson, purgeSections, sectionKey, sectionsKey } from './edgecache.ts';
 import { type AppEnv, flag } from './env.ts';
 import {
   SESSION_COOKIE,
   ipHash,
+  ipNetwork,
   pruneChatUsage,
   readCookie,
   sessionCookie,
@@ -58,18 +58,22 @@ app.onError((err, c) => {
   return c.json({ error: 'Internal error' }, 500);
 });
 
-/** Newest reading older than this means the poll has stopped (SEPA itself usually lags 15-45 minutes). */
+/** SEPA itself usually lags 15–45 minutes. */
 const HEALTH_MAX_AGE_MIN = 90;
 
 // For an uptime monitor: 503 when the 15-minute poll has stopped bringing in new readings.
 app.get('/api/health', async (c) => {
-  const r = await c.env.DB.prepare('SELECT max(level_at) AS latest, sum(level_at >= ?) AS fresh, count(*) AS gauges FROM gauges')
-    .bind(new Date(Date.now() - STALE_AFTER_MS).toISOString())
-    .first<{ latest: string | null; fresh: number | null; gauges: number }>();
-  const age = r?.latest ? Math.round((Date.now() - Date.parse(r.latest)) / 60_000) : null;
-  const ok = age != null && age <= HEALTH_MAX_AGE_MIN;
+  const now = Math.floor(Date.now() / 1000);
+  const r = await c.env.DB.prepare(`
+    SELECT max(reading) AS latest, sum(reading BETWEEN ? AND ?) AS fresh, count(*) AS gauges
+    FROM (SELECT unixepoch(level_at) AS reading FROM gauges)`)
+    .bind(now - HEALTH_MAX_AGE_MIN * 60, now)
+    .first<{ latest: number | null; fresh: number | null; gauges: number }>();
+  const age = r?.latest != null ? Math.round((now - r.latest) / 60) : null;
+  const ok = Boolean(r?.gauges && (r.fresh ?? 0) * 2 >= r.gauges);
   c.header('cache-control', 'no-store');
-  return c.json({ ok, latest_level_at: r?.latest ?? null, age_minutes: age, gauges_fresh: r?.fresh ?? 0, gauges: r?.gauges ?? 0 }, ok ? 200 : 503);
+  return c.json({ ok, latest_level_at: r?.latest != null ? new Date(r.latest * 1000).toISOString() : null,
+    age_minutes: age, gauges_fresh: r?.fresh ?? 0, gauges: r?.gauges ?? 0 }, ok ? 200 : 503);
 });
 
 app.get('/api/config', (c) => {
@@ -99,22 +103,32 @@ app.get('/api/tides/lora', (c) => {
   return c.json(loraOverview(60));
 });
 
-app.get('/api/sections/:slug', async (c) => {
+const limitPublicReads = async (c: Context<HonoEnv>, next: () => Promise<void>) => {
+  const limiter = c.env.PUBLIC_READ_LIMITER;
+  if (!(await limiter.limit({ key: ipNetwork(c.req.header('cf-connecting-ip') ?? 'local') })).success) {
+    return c.json({ error: 'rate', message: 'Slow down a little and try again in a minute.' }, 429);
+  }
+  await next();
+};
+
+app.get('/api/sections/:slug', limitPublicReads, async (c) => {
   const slug = c.req.param('slug');
+  if (!slug || slug.length > 200) return c.json({ error: 'Not found' }, 404);
   // Not purged after each poll (one key per section), so a shorter TTL.
   const res = await cachedJson(c.req.raw, sectionKey(slug), 120, c.executionCtx as ExecutionContext, async () => {
     const found = await getSection(c.env.DB, slug);
     if (!found) return null;
     const showGuide = flag(c.env.SHOW_FULL_GUIDE_TEXT) && found.guide;
     return showGuide ? { ...found.detail, guide: found.guide } : found.detail;
-  });
+  }, 30);
   return res ?? c.json({ error: 'Not found' }, 404);
 });
 
-app.get('/api/gauges/:no/history', async (c) => {
+app.get('/api/gauges/:no/history', limitPublicReads, async (c) => {
   const period = (c.req.query('period') ?? 'P2D') as HistoryPeriod;
   if (!HISTORY_PERIODS.includes(period)) return c.json({ error: 'Bad period' }, 400);
-  const g = await getGauge(c.env.DB, c.req.param('no'));
+  const no = c.req.param('no');
+  const g = no ? await getGauge(c.env.DB, no) : null;
   if (!g) return c.json({ error: 'Not found' }, 404);
   const history = await levelHistory(g.station_no, g.ts_id, period, c.executionCtx as ExecutionContext);
   // The outage fallback is re-checked with SEPA every 2 minutes (poll.ts), so browsers mustn't hold it for longer.
@@ -122,23 +136,31 @@ app.get('/api/gauges/:no/history', async (c) => {
   return c.json(history);
 });
 
-app.get('/api/gauges/:no/rain', async (c) => {
+app.get('/api/gauges/:no/rain', limitPublicReads, async (c) => {
   const period = (c.req.query('period') ?? 'P2D') as HistoryPeriod;
   if (!HISTORY_PERIODS.includes(period)) return c.json({ error: 'Bad period' }, 400);
-  const g = await getGauge(c.env.DB, c.req.param('no'));
+  const no = c.req.param('no');
+  const g = no ? await getGauge(c.env.DB, no) : null;
   if (!g) return c.json({ error: 'Not found' }, 404);
+  const rain = await getRainSeries(g.station_no, g.lat, g.lon, period, c.executionCtx as ExecutionContext);
   c.header('cache-control', 'public, max-age=900');
-  return c.json(await getRainSeries(g.station_no, g.lat, g.lon, period, c.executionCtx as ExecutionContext));
+  return c.json(rain);
 });
 
-app.get('/api/weather', async (c) => {
-  const lat = Number(c.req.query('lat'));
-  const lon = Number(c.req.query('lon'));
+app.get('/api/weather', limitPublicReads, async (c) => {
+  const rawLat = c.req.query('lat')?.trim();
+  const rawLon = c.req.query('lon')?.trim();
+  if (!rawLat || !rawLon) return c.json({ error: 'Enter both a latitude and a longitude.' }, 400);
+  const lat = Number(rawLat);
+  const lon = Number(rawLon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < 54 || lat > 61.5 || lon < -9 || lon > 0) {
-    return c.json({ error: 'lat/lon must be in Scotland' }, 400);
+    return c.json({ error: 'The location must be in Scotland.' }, 400);
   }
+  const point = await weatherPoint(c.env.DB, lat, lon);
+  if (!point) return c.json({ error: 'No river section or gauge at that location.' }, 404);
+  const weather = await getWeather(point.lat, point.lon, c.executionCtx as ExecutionContext);
   c.header('cache-control', 'public, max-age=900');
-  return c.json(await getWeather(lat, lon, c.executionCtx as ExecutionContext));
+  return c.json(weather);
 });
 
 // Exchange a Turnstile token for a short-lived chat session cookie.
@@ -187,21 +209,21 @@ registerFeedbackRoutes(app);
 
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
-/** The daily outlook snapshot, check and re-learn (learning.ts): 07:15 UK time, whether BST or GMT. */
-const LEARNING_CRON = '15 6,7 * * *';
+/** The daily outlook snapshot, check and re-learn (learning.ts): 07:22 UK time, whether BST or GMT. */
+const LEARNING_CRON = '22 6,7 * * *';
 
 export default {
   fetch: app.fetch,
   async scheduled(event, env, ctx) {
     configureSepa(env);
     if (event.cron === LEARNING_CRON) {
-      // Runs at 06:15 and 07:15 UTC; only the one that is 07:15 in the UK (BST or GMT) does the work.
+      // Runs at 06:22 and 07:22 UTC; only the one that is 07:22 in the UK (BST or GMT) does the work.
       const ukHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hourCycle: 'h23' }).format(new Date(event.scheduledTime));
       if (ukHour !== '07') return;
       ctx.waitUntil(runDailyLearning(env.DB, new Date(event.scheduledTime)).then((s) => console.log(`outlook learning: ${s}`), (e) => console.error('outlook learning failed', e)));
       return;
     }
-    if (event.cron === '0 3 * * *') {
+    if (event.cron === '7 3 * * *') {
       // Metadata first, so gauges new to SEPA also get their rising/falling series id.
       ctx.waitUntil(
         (async () => {
@@ -221,7 +243,8 @@ export default {
       );
       return;
     }
-    // First run after deploy (or a wiped table): load dam releases without waiting for 03:00.
+    if (event.cron !== '*/15 * * * *') return;
+    // First run after deploy (or a wiped table): load dam releases without waiting for 03:07.
     ctx.waitUntil(
       (async () => {
         if (await env.DB.prepare('SELECT 1 FROM freshets LIMIT 1').first()) return;

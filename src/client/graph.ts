@@ -4,6 +4,7 @@
 import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
 import type { GaugeOutlook, LevelPoint, LevelRange, RainSeries } from '../shared/types.ts';
+import { ukToday } from '../shared/status.ts';
 import { h } from './dom.ts';
 import { barScaleFloor, barSize, DAY, dayTotals, HOUR, outlookCurve, rainBars, recentSlope, ukMidnight } from './rainlayer.ts';
 import { cssVar } from './theme.ts';
@@ -76,10 +77,18 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
   const last = points.length ? points[points.length - 1] : null;
   /** The outlook's predicted levels, placed at midday on their days. */
   const ahead: Array<{ name: string; t: number; r: LevelRange }> = [];
-  if (rain && last && opts.outlook?.tomorrow) {
-    ahead.push({ name: 'Tomorrow', t: today + DAY + 12 * HOUR, r: opts.outlook.tomorrow });
-    const t = today + 2 * DAY + 12 * HOUR;
-    if (opts.outlook.day_after) ahead.push({ name: dayFmt.format(t), t, r: opts.outlook.day_after });
+  const outlook = opts.outlook;
+  if (rain && last && outlook?.tomorrow) {
+    const issued = Date.parse(outlook.at);
+    const midday = (date: string | undefined, offset: number) =>
+      ukMidnight(date ? Date.parse(date + 'T12:00:00Z') : Date.parse(ukToday(new Date(issued))) + offset * DAY + 12 * HOUR) + 12 * HOUR;
+    const tomorrow = midday(outlook.tomorrow_date, 1);
+    if (tomorrow > Date.parse(last.t)) {
+      const name = ukToday(new Date(tomorrow)) === ukToday(new Date(now)) ? dayFmt.format(tomorrow) : 'Tomorrow';
+      ahead.push({ name, t: tomorrow, r: outlook.tomorrow });
+      const t = midday(outlook.day_after_date, 2);
+      if (outlook.day_after) ahead.push({ name: dayFmt.format(t), t, r: outlook.day_after });
+    }
   }
   let plot: uPlot | null = null;
   /** Plot height: fixed, or what the container leaves after everything else uPlot draws (the legend). */

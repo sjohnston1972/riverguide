@@ -103,15 +103,18 @@ export function lookupChange(model: ForecastModel, level: number, rainToday: num
 export function predictLevels(model: ForecastModel, current: number, rain: DailyRain, delta = 0): LevelOutlook {
   // Floor at the gauge's lowest modelled level (or the current one, if lower): some gauges read below 0 m at base flow.
   const floor = Math.min(current, model.levels![0]);
-  const f = (v: number) => r3(Math.max(floor, v));
+  const clamp = (v: number) => Math.max(floor, v);
+  const range = (level: number, lo: number, hi: number) => ({
+    level: r3(level), lo: r3(Math.min(level, clamp(lo))), hi: r3(Math.max(level, clamp(hi))),
+  });
   const [m1, lo1, hi1] = lookupChange(model, current, rain.today, rain.tomorrow, delta);
   const t1 = Math.max(floor, current + m1);
   const [m2, lo2, hi2] = lookupChange(model, t1, rain.tomorrow, rain.dayAfter, t1 - current);
   const t2 = Math.max(floor, t1 + m2);
   return {
-    tomorrow: { level: r3(t1), lo: f(current + lo1), hi: f(current + hi1) },
+    tomorrow: range(t1, current + lo1, current + hi1),
     // The day after compounds tomorrow's uncertainty.
-    dayAfter: { level: r3(t2), lo: f(current + lo1 + lo2), hi: f(current + hi1 + hi2) },
+    dayAfter: range(t2, clamp(current + lo1) + lo2, clamp(current + hi1) + hi2),
   };
 }
 

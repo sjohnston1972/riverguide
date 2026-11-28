@@ -79,7 +79,7 @@ export function secondPersonLevel(points: CalibrationPoint[], extreme: 'lowest' 
  * sit above it: the threshold with the least (weighted) disagreement. Ties take
  * the middle of the best range, so a clean split lands halfway between the groups.
  */
-export function splitLevel(below: CalibrationPoint[], above: CalibrationPoint[]): number {
+export function splitLevel(below: CalibrationPoint[], above: CalibrationPoint[], estimate: number | null = null): number {
   const levels = [...new Set([...below, ...above].map((p) => p.level))].sort((a, b) => a - b);
   const candidates = [levels[0] - 0.01];
   for (let i = 1; i < levels.length; i++) candidates.push((levels[i - 1] + levels[i]) / 2);
@@ -89,8 +89,20 @@ export function splitLevel(below: CalibrationPoint[], above: CalibrationPoint[])
     below.reduce((s, p) => s + (p.level >= t ? p.weight : 0), 0) + above.reduce((s, p) => s + (p.level < t ? p.weight : 0), 0);
   const costs = candidates.map(cost);
   const best = Math.min(...costs);
-  const tied = candidates.filter((_, i) => costs[i] === best);
-  return round((tied[0] + tied[tied.length - 1]) / 2);
+  if (estimate != null && cost(estimate) === 0) return estimate;
+  const runs: { lo: number; hi: number }[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    if (costs[i] !== best) continue;
+    const lo = levels[i - 1] ?? candidates[0];
+    const hi = levels[i] ?? candidates[candidates.length - 1];
+    if (i > 0 && costs[i - 1] === best) runs[runs.length - 1].hi = hi;
+    else runs.push({ lo, hi });
+  }
+  const distance = ({ lo, hi }: (typeof runs)[number]) => estimate == null ? 0 : Math.max(lo - estimate, estimate - hi, 0);
+  runs.sort((a, b) => distance(a) - distance(b) || (b.hi - b.lo) - (a.hi - a.lo));
+  const middle = (runs[0].lo + runs[0].hi) / 2;
+  const rounded = round(middle);
+  return cost(rounded) === best ? rounded : middle;
 }
 
 export function deriveBand(
@@ -104,23 +116,23 @@ export function deriveBand(
   const tooHigh = points.filter((p) => p.verdict === 'too_high');
   const run = points.filter((p) => RUNNABLE.has(p.verdict));
 
-  // Both sides reported: split between them (weighted, tolerant of an outlier). One side only:
-  // move the estimate only as far as two people agree.
+  // A split needs two people on each side. Otherwise move a threshold only as far as two people agree.
   let min = estimate.min;
-  if (tooLow.length && run.length) min = splitLevel(tooLow, run);
-  else if (run.length && min != null) {
-    const runLow = secondPersonLevel(run, 'lowest'); // runnable lower than estimated
-    if (runLow != null) min = Math.min(min, runLow);
+  const runLow = secondPersonLevel(run, 'lowest');
+  const twoPeople = (group: CalibrationPoint[]) => new Set(group.map((p) => p.person)).size >= 2;
+  if (twoPeople(tooLow) && runLow != null) min = splitLevel(tooLow, run, min);
+  else if (runLow != null && min != null) {
+    min = Math.min(min, runLow);
   } else if (tooLow.length) {
     const lowHigh = secondPersonLevel(tooLow, 'highest'); // still too low above the estimate
     if (lowHigh != null) min = round(Math.max(min ?? -Infinity, lowHigh + 0.01));
   }
 
   let max = estimate.max;
-  if (tooHigh.length && run.length) max = splitLevel(run, tooHigh);
-  else if (run.length && max != null) {
-    const runHigh = secondPersonLevel(run, 'highest'); // runnable higher than estimated
-    if (runHigh != null) max = Math.max(max, runHigh);
+  const runHigh = secondPersonLevel(run, 'highest');
+  if (twoPeople(tooHigh) && runHigh != null) max = splitLevel(run, tooHigh, max);
+  else if (runHigh != null && max != null) {
+    max = Math.max(max, runHigh);
   } else if (tooHigh.length) {
     const highLow = secondPersonLevel(tooHigh, 'lowest'); // already too high below the estimate
     if (highLow != null) max = round(Math.min(max ?? Infinity, highLow - 0.01));

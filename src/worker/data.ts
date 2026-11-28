@@ -109,7 +109,17 @@ export function toGauge(r: GaugeRow, now = Date.now()): Gauge {
 
 const OUTLOOK_MAX_AGE_MS = 2 * 3_600_000;
 function freshOutlook(o: GaugeOutlook | null, now: number): GaugeOutlook | null {
-  return o && now - Date.parse(o.at) <= OUTLOOK_MAX_AGE_MS ? o : null;
+  if (!o) return null;
+  const issued = Date.parse(o.at);
+  if (!Number.isFinite(issued) || issued > now || now - issued > OUTLOOK_MAX_AGE_MS) return null;
+  const day = ukToday(new Date(issued));
+  if (day !== ukToday(new Date(now))) return null;
+  const midnight = Date.parse(day);
+  return {
+    ...o,
+    tomorrow_date: new Date(midnight + 86_400_000).toISOString().slice(0, 10),
+    day_after_date: new Date(midnight + 2 * 86_400_000).toISOString().slice(0, 10),
+  };
 }
 
 function toLink(l: LinkRow, gauge: Gauge): SectionGaugeLink {
@@ -217,6 +227,7 @@ function summarise(
     min_level: h.link?.min_level ?? null,
     max_level: h.link?.max_level ?? null,
     tomorrow: g?.outlook?.tomorrow ?? null,
+    tomorrow_date: g?.outlook?.tomorrow_date,
   };
 }
 
@@ -259,9 +270,10 @@ export interface DetailWithGuide {
 
 /** Section detail. `guide` is returned separately so callers decide whether it may leave the server. */
 export async function getSection(db: D1Database, slug: string): Promise<DetailWithGuide | null> {
+  const row = await db.prepare('SELECT * FROM sections WHERE slug = ?').bind(slug).first<SectionRow>();
+  if (!row) return null;
   const today = ukToday();
-  const [row, links, gauges, bands, releases, dams, releasing] = await Promise.all([
-    db.prepare('SELECT * FROM sections WHERE slug = ?').bind(slug).first<SectionRow>(),
+  const [links, gauges, bands, releases, dams, releasing] = await Promise.all([
     db.prepare('SELECT * FROM section_gauges WHERE slug = ? ORDER BY rowid').bind(slug).all<LinkRow>(),
     allGauges(db),
     communityBands(db, slug),
@@ -272,7 +284,6 @@ export async function getSection(db: D1Database, slug: string): Promise<DetailWi
   const ebbs = sectionEbbs(slug);
   // SEPA's schedule and the tide predictions replace Where's the Water's dates and note.
   const scheduled = !!dams || !!ebbs;
-  if (!row) return null;
   const linked = links.results
     .flatMap((l) => {
       const g = gauges.get(l.station_no);
@@ -308,6 +319,20 @@ export async function getSection(db: D1Database, slug: string): Promise<DetailWi
     tide_ebbs: ebbs,
   };
   return { detail, guide: parseJson<GuideText>(row.guide_text) };
+}
+
+/** Match the four-decimal coordinates the river page sends, including its put-in fallback. */
+export async function weatherPoint(db: D1Database, lat: number, lon: number): Promise<{ lat: number; lon: number } | null> {
+  return db.prepare(`
+    SELECT lat, lon FROM (
+      SELECT lat, lon FROM gauges
+      UNION ALL SELECT lat, lon FROM sections
+      UNION ALL SELECT json_extract(CASE WHEN json_valid(put_in) THEN put_in END, '$.lat'),
+                       json_extract(CASE WHEN json_valid(put_in) THEN put_in END, '$.lon')
+      FROM sections WHERE lat IS NULL OR lon IS NULL
+    )
+    WHERE abs(lat - ?1) <= 0.0000500001 AND abs(lon - ?2) <= 0.0000500001
+    LIMIT 1`).bind(Number(lat.toFixed(4)), Number(lon.toFixed(4))).first<{ lat: number; lon: number }>();
 }
 
 /**

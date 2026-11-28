@@ -20,7 +20,7 @@ export function bandBar(link: SectionGaugeLink): HTMLElement | null {
   // The outlook's predicted peaks, labelled by weekday ("Sat"): tomorrow, then the day after.
   const o = g.outlook;
   const ahead = level != null && o
-    ? [o.tomorrow && { r: o.tomorrow, day: weekdayAfter(o.at, 1) }, o.day_after && { r: o.day_after, day: weekdayAfter(o.at, 2) }].filter((d) => !!d)
+    ? [o.tomorrow && { r: o.tomorrow, day: weekdayAfter(o.tomorrow_date ?? o.at, o.tomorrow_date ? 0 : 1) }, o.day_after && { r: o.day_after, day: weekdayAfter(o.day_after_date ?? o.at, o.day_after_date ? 0 : 2) }].filter((d) => !!d)
     : [];
   const values = [g.level, min, max, tLow, tHigh, ...(link.levels ? Object.values(link.levels) : []), ...ahead.map((d) => d.r.level)].filter((v): v is number => v != null && Number.isFinite(v));
   if (min == null && max == null && (tLow == null || tHigh == null)) return null;
@@ -109,7 +109,7 @@ export function bandBar(link: SectionGaugeLink): HTMLElement | null {
       ahead.length ? h('span', { class: 'bb-key-item' }, h('span', { class: 'bb-swatch bb-fc-swatch' }), 'Predicted peak') : null,
     ),
   );
-  return pl ? h('div', { class: 'bandbar-wrap' }, bar, stepLadder(pl, link.step, link.step_tomorrow, o ? weekdayAfter(o.at, 1) : 'Tomorrow')) : bar;
+  return pl ? h('div', { class: 'bandbar-wrap' }, bar, stepLadder(pl, link.step, link.step_tomorrow, o ? weekdayAfter(o.tomorrow_date ?? o.at, o.tomorrow_date ? 0 : 1) : 'Tomorrow')) : bar;
 }
 
 /** The paddler scale as labelled chips: colour, name and the level each step starts at; the current step is highlighted. */

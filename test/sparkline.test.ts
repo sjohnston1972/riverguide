@@ -46,6 +46,11 @@ describe('sparkGeometry', () => {
     expect(g.edges).toEqual([low![0]]);
   });
 
+  it('plots the target date even when the latest reading was before the outlook issue day', () => {
+    const g = sparkGeometry(input({ tomorrow_date: '2026-10-18' }))!;
+    expect(g.nowX).toBeCloseTo(2 + (48 / 98) * (SPARK_W - 4), 0);
+  });
+
   it('shades the whole box too low when the runnable range is above the chart, and too high when it is below', () => {
     const above = sparkGeometry(input({ min_level: 5, max_level: 6 }))!;
     expect(above.zones).toEqual({ runnable: null, low: [0, SPARK_H], high: null });

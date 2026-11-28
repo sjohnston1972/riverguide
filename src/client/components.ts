@@ -1,8 +1,9 @@
 // Small shared UI pieces.
 
 import type { Confidence, SectionStatus, SectionSummary, StatusBasis, Trend } from '../shared/types.ts';
+import { ukToday } from '../shared/status.ts';
 import { h } from './dom.ts';
-import { COMMUNITY_TOOLTIP, formatLevel, OUTLOOK_ARROW, STATUS_LABEL, STEP_LABEL, TREND_ARROW, TREND_LABEL } from './labels.ts';
+import { COMMUNITY_TOOLTIP, formatLevel, OUTLOOK_ARROW, STATUS_LABEL, STEP_LABEL, TREND_ARROW, TREND_LABEL, weekdayAfter } from './labels.ts';
 
 export function statusPill(status: SectionStatus, size: 'sm' | 'lg' = 'sm'): HTMLSpanElement {
   return h('span', { class: `pill pill-${status} pill-${size}` }, h('span', { class: 'pill-dot', 'aria-hidden': 'true' }), STATUS_LABEL[status]);
@@ -21,20 +22,22 @@ export function estimateMark(basis: StatusBasis, confidence: Confidence | null =
  * "↗ Runnable tomorrow" when tomorrow's predicted status, or failing that the paddler
  * step, differs from now. One rule for the list, the river page and the map.
  */
-export function tomorrowTag(s: Pick<SectionSummary, 'outlook' | 'status' | 'status_tomorrow' | 'step' | 'step_tomorrow'>): HTMLElement | null {
+export function tomorrowTag(s: Pick<SectionSummary, 'outlook' | 'status' | 'status_tomorrow' | 'step' | 'step_tomorrow' | 'tomorrow_date'>): HTMLElement | null {
   if (!s.outlook) return null;
   const changedStatus = s.status_tomorrow && s.status_tomorrow !== 'unknown' && s.status_tomorrow !== s.status;
   const changedStep = !changedStatus && s.step_tomorrow && s.step_tomorrow !== s.step;
   if (!changedStatus && !changedStep) return null;
   const label = changedStatus ? STATUS_LABEL[s.status_tomorrow!] : STEP_LABEL[s.step_tomorrow!];
+  const tomorrow = new Date(Date.parse(ukToday()) + 86_400_000).toISOString().slice(0, 10);
+  const day = s.tomorrow_date && s.tomorrow_date !== tomorrow ? weekdayAfter(s.tomorrow_date, 0) : 'tomorrow';
   // "tmrw" stands in for "tomorrow" where the tag must fit beside the level box (phone list rows).
   return h(
     'span',
-    { class: `tomorrow-tag outlook-${s.outlook}`, title: 'Rough estimate of tomorrow’s peak level' },
+    { class: `tomorrow-tag outlook-${s.outlook}`, title: `Rough estimate of the peak level on ${day}` },
     // The tag is a flex box: its gap spaces the words.
     `${OUTLOOK_ARROW[s.outlook]} ${label}`,
-    h('span', { class: 'tomorrow-long' }, 'tomorrow'),
-    h('span', { class: 'tomorrow-short' }, 'tmrw'),
+    h('span', { class: 'tomorrow-long' }, day),
+    h('span', { class: 'tomorrow-short' }, day === 'tomorrow' ? 'tmrw' : day),
   );
 }
 

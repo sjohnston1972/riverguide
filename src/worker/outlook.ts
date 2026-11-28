@@ -31,7 +31,8 @@ export function computeOutlook(
   learned: LearnedOutlook | null = null,
   peaks: DayPeaks | null = null,
 ): GaugeOutlook | null {
-  if (!rain || rain.day !== ukToday(new Date(now)) || now - Date.parse(rain.at) > RAIN_MAX_AGE_MS) return null;
+  if (!rain || rain.day !== ukToday(new Date(now)) || now - Date.parse(rain.at) > RAIN_MAX_AGE_MS ||
+      ![rain.yesterday, rain.today, rain.tomorrow, rain.dayAfter].every(Number.isFinite)) return null;
   const base = { rain_today_mm: rain.today, rain_tomorrow_mm: rain.tomorrow, at: new Date(now).toISOString() };
   if (model?.usable && model.levels && !learned?.demoted) {
     const p = predictOutlook(model, level, rain, dayChange ?? 0, peaks);

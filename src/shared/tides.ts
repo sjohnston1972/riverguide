@@ -214,8 +214,8 @@ export interface LoraEbb {
 
 /** Working ebbs (Oban range ≥ 3.2 m) between two instants. */
 export function loraEbbs(model: TideModel, from: number, to: number): LoraEbb[] {
-  // Start a tide early so an ebb already running at `from` is included.
-  const turns = turningPoints(model, from - 10 * 3_600_000, to);
+  // Include the high and following low water for ebbs that overlap either edge.
+  const turns = turningPoints(model, from - 10 * 3_600_000, to + 10 * 3_600_000);
   const out: LoraEbb[] = [];
   for (let i = 0; i + 1 < turns.length; i++) {
     const hw = turns[i];

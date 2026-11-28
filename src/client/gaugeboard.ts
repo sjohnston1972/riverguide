@@ -29,7 +29,7 @@ export function gaugeBoard(link: SectionGaugeLink): HTMLElement | null {
   // The outlook's predicted peaks: tomorrow, then the day after, each labelled by weekday.
   const o = g.outlook;
   const ahead = level != null && o
-    ? [o.tomorrow && { r: o.tomorrow, day: weekdayAfter(o.at, 1) }, o.day_after && { r: o.day_after, day: weekdayAfter(o.at, 2) }].filter((d) => !!d)
+    ? [o.tomorrow && { r: o.tomorrow, day: weekdayAfter(o.tomorrow_date ?? o.at, o.tomorrow_date ? 0 : 1) }, o.day_after && { r: o.day_after, day: weekdayAfter(o.day_after_date ?? o.at, o.day_after_date ? 0 : 2) }].filter((d) => !!d)
     : [];
   const { min_level: min, max_level: max } = link;
   const tLow = g.typical_low;

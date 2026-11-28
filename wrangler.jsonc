@@ -20,8 +20,8 @@
   ],
   "triggers": {
     // Latest SEPA readings every 15 minutes; gauge metadata (typical ranges) daily;
-    // outlook learning at 07:15 UK time (both run, the Worker picks the one that is 07:15 in the UK).
-    "crons": ["*/15 * * * *", "0 3 * * *", "15 6,7 * * *"]
+    // outlook learning at 07:22 UK time (both run, the Worker picks the one that is 07:22 in the UK).
+    "crons": ["*/15 * * * *", "7 3 * * *", "22 6,7 * * *"]
   },
   "ratelimits": [
     {
@@ -33,6 +33,11 @@
       "name": "COMMUNITY_LIMITER",
       "namespace_id": "4202",
       "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "PUBLIC_READ_LIMITER",
+      "namespace_id": "4203",
+      "simple": { "limit": 120, "period": 60 }
     }
   ],
   "vars": {
