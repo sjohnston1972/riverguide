@@ -45,7 +45,7 @@ export interface PollFetched {
   levels: Map<string, { level: number; at: string; hourAgo: number | null }>;
   dayAgo: Map<string, { level: number; at: string }>;
   flags: Map<string, { flag: number; at: string }>;
-  rain: Map<string, StoredRain>;
+  rain: Map<string, StoredRain | null>;
   /** Raw readings for the gauge's last two days of hourly levels (see shared/recent.ts). */
   readings: Map<string, Array<[string, number]>>;
 }
@@ -87,7 +87,7 @@ export function nextGaugeState(row: GaugePollRow, fetched: PollFetched, now: Dat
     level_day_ago_at: da ? da.at : row.level_day_ago_at,
     trend_sepa: fl ? fl.flag : row.trend_sepa,
     trend_sepa_at: fl ? fl.at : row.trend_sepa_at,
-    rain: rn ? JSON.stringify(rn) : row.rain,
+    rain: rn === undefined ? row.rain : rn && JSON.stringify(rn),
     outlook: row.outlook,
     recent: rd ? JSON.stringify(mergeRecent(parse<StoredRecent>(row.recent), rd)) : row.recent,
   };
@@ -109,7 +109,7 @@ export function nextGaugeState(row: GaugePollRow, fetched: PollFetched, now: Dat
             rain ? waterDayPeaks(parse<StoredRecent>(next.recent), rain.day) : null,
           );
     const old = parse<GaugeOutlook>(row.outlook);
-    const keep = sameOutlook(old, o) && (!old || t - Date.parse(old.at) < OUTLOOK_REWRITE_MS);
+    const keep = sameOutlook(old, o) && (!old || (ukToday(new Date(old.at)) === ukToday(now) && t - Date.parse(old.at) < OUTLOOK_REWRITE_MS));
     if (!keep) next.outlook = o ? JSON.stringify(o) : null;
   }
 
@@ -227,7 +227,7 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
     empty,
     written: stmts.length,
     failedBatches: levelRes.failed + dayRes.failed + flagRes.failed + (rainRes?.failed ?? 0) + lastDaysRes.failed,
-    rain: rainRes ? fetched.rain.size : null,
+    rain: rainRes ? [...fetched.rain.values()].filter(Boolean).length : null,
   };
 }
 
@@ -247,7 +247,8 @@ export async function refreshGaugeMetadata(db: D1Database): Promise<number> {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(station_no) DO UPDATE SET name = excluded.name, river = excluded.river,
            catchment = excluded.catchment, lat = excluded.lat, lon = excluded.lon, ts_id = excluded.ts_id,
-           typical_low = excluded.typical_low, typical_high = excluded.typical_high`,
+           typical_low = COALESCE(excluded.typical_low, gauges.typical_low),
+           typical_high = COALESCE(excluded.typical_high, gauges.typical_high)`,
       )
       .bind(s.station_no, s.name, s.river, s.catchment, s.lat, s.lon, s.ts_id, s.typical_low, s.typical_high),
   );
@@ -301,21 +302,22 @@ export async function levelHistory(stationNo: string, tsId: string, period: Hist
  * Daily rainfall around now (yesterday, today, tomorrow, the day after) for up to
  * 50 gauges, from one Open-Meteo multi-location request. Feeds the level outlook.
  */
-async function fetchRain(gauges: Array<{ station_no: string; lat: number; lon: number }>, now: Date): Promise<Array<[string, StoredRain]>> {
+export async function fetchRain(gauges: Array<{ station_no: string; lat: number; lon: number }>, now: Date): Promise<Array<[string, StoredRain | null]>> {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${gauges.map((g) => g.lat.toFixed(3)).join(',')}` +
     `&longitude=${gauges.map((g) => g.lon.toFixed(3)).join(',')}&daily=precipitation_sum&past_days=1&forecast_days=3&timezone=Europe%2FLondon`;
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
   const body = (await res.json()) as unknown;
   const locs = (Array.isArray(body) ? body : [body]) as Array<{ daily?: { time: string[]; precipitation_sum: Array<number | null> } }>;
   const at = now.toISOString();
-  const out: Array<[string, StoredRain]> = [];
-  locs.forEach((loc, j) => {
-    const d = loc.daily;
-    if (!d || d.time.length < 4 || !gauges[j]) return;
-    const p = d.precipitation_sum.map((v) => v ?? 0);
-    out.push([gauges[j].station_no, { day: d.time[1], yesterday: p[0], today: p[1], tomorrow: p[2], dayAfter: p[3], at }]);
+  const day = ukToday(now);
+  const dates = [-1, 0, 1, 2].map((offset) => new Date(Date.parse(day) + offset * 86_400_000).toISOString().slice(0, 10));
+  return gauges.map(({ station_no }, j) => {
+    const d = locs.length === gauges.length ? locs[j]?.daily : null;
+    if (!Array.isArray(d?.time) || !Array.isArray(d?.precipitation_sum)) return [station_no, null];
+    const p = dates.map((date) => d.precipitation_sum[d.time.indexOf(date)]);
+    if (!p.every((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return [station_no, null];
+    return [station_no, { day, yesterday: p[0], today: p[1], tomorrow: p[2], dayAfter: p[3], at }];
   });
-  return out;
 }

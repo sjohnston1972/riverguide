@@ -17,7 +17,7 @@ export const SPARK_HISTORY_MS = 2 * DAY;
 /** Readings further apart than this are left unjoined. */
 const GAP_MS = 2 * HOUR;
 
-export type SparkInput = Pick<SectionSummary, 'recent' | 'level' | 'level_at' | 'min_level' | 'max_level' | 'tomorrow'>;
+export type SparkInput = Pick<SectionSummary, 'recent' | 'level' | 'level_at' | 'min_level' | 'max_level' | 'tomorrow' | 'tomorrow_date'>;
 
 export interface SparkGeometry {
   /** The readings (SVG path data; a gap starts a new piece). */
@@ -55,7 +55,9 @@ export function sparkGeometry(s: SparkInput, w = SPARK_W, h = SPARK_H): SparkGeo
   past.push([t0, s.level]);
   if (past.length < 2) return null;
 
-  const tomorrow = ukMidnight(t0) + DAY + 12 * HOUR;
+  const tomorrow = s.tomorrow_date
+    ? ukMidnight(Date.parse(s.tomorrow_date + 'T12:00:00Z')) + 12 * HOUR
+    : ukMidnight(t0) + DAY + 12 * HOUR;
   let mid: Array<[number, number]> = [];
   let up: number[] = [];
   let down: number[] = [];

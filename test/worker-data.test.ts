@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BandBasis, Confidence, Relation, SectionGaugeLink, SectionStatus } from '../src/shared/types.ts';
-import { headline } from '../src/worker/data.ts';
+import { headline, toGauge } from '../src/worker/data.ts';
 
 const link = (station_no: string, basis: BandBasis, confidence: Confidence, relation: Relation, status: SectionStatus, banded = true): SectionGaugeLink =>
   ({
@@ -32,4 +32,13 @@ describe('headline', () => {
     expect(headline([unbandedPaddler])).toMatchObject({ status: 'unknown', status_basis: 'typical' });
     expect(headline([])).toMatchObject({ status: 'unknown', status_basis: 'none', link: null });
   });
+});
+
+it('drops a recent outlook at UK midnight and dates the targets from its issue day', () => {
+  const at = '2026-07-10T22:50:00Z';
+  const row = { level: 0.5, level_at: at, outlook: JSON.stringify({ at }) } as Parameters<typeof toGauge>[0];
+  expect(toGauge(row, Date.parse('2026-07-10T22:59:00Z')).outlook).toMatchObject({
+    tomorrow_date: '2026-07-11', day_after_date: '2026-07-12',
+  });
+  expect(toGauge(row, Date.parse('2026-07-10T23:00:00Z')).outlook).toBeNull();
 });

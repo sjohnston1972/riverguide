@@ -94,6 +94,16 @@ describe('freshet schedule', () => {
     expect(cumecs(1, 0)).toBe(0);
   });
 
+  it('uses elapsed UK time for a release without a duration across the spring clock change', () => {
+    const sheet = parseOdsContent(CONTENT);
+    const rows = sheet.get('Release_Frequency')!;
+    rows.splice(1, rows.length - 1, [
+      { text: 'CAR/L/5', value: null }, { text: 'Garry', value: null }, { text: '', value: '2026-03-29T00:30' }, { text: '', value: null },
+      { text: '', value: '2026-03-29T03:30' }, { text: '', value: null }, { text: '10000', value: null },
+    ]);
+    expect(parseFreshetSchedule(sheet)[0]?.hours).toBe(2);
+  });
+
   it('finds schedule links on the SEPA page, newest first', () => {
     const html = '<a href="/media/aa/sse-freshet-schedule-2025.ods">2025</a> <a href="/media/bb/sse-freshet-schedule-2026.ods">2026</a>';
     expect(scheduleLinks(html, 'https://beta.sepa.scot/topics/x/')).toEqual([
@@ -149,6 +159,11 @@ describe('tides', () => {
     expect((Date.parse(e.ebb_end) - Date.parse(e.low_water)) / 60_000).toBeCloseTo(LORA.ebbEndAfterLowMin, 0);
     expect(e.range_m).toBeCloseTo(3.6 * f2026 * LORA.tableScale, 1);
     expect(e.size).toBe('big');
+    const end = Date.parse(e.ebb_start) + 60_000;
+    expect(end).toBeLessThan(Date.parse(e.low_water));
+    const edge = loraEbbs(model, from, end)[0];
+    expect(edge).toBeDefined();
+    expect(Math.abs(Date.parse(edge.low_water) - Date.parse(e.low_water))).toBeLessThan(1000);
   });
 
   it('drops tides below the working range', () => {

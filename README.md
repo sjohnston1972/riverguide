@@ -26,8 +26,8 @@ Browser (Vite, vanilla TS, Leaflet, uPlot; service worker for offline)
    ▼
 Cloudflare Worker (Hono) ── D1 "riverguide"
    │   ├─ Cron */15        one bulk SEPA KiWIS pass: levels, SEPA trends, hourly rain → outlooks; purges its data centre's list cache
-   │   ├─ Cron 03:00       gauge metadata and typical ranges, dam release schedule, prune chat usage
-   │   ├─ Cron 07:15 UK    outlook learning: snapshot, check against SEPA daily peaks, re-learn corrections
+   │   ├─ Cron 03:07       gauge metadata and typical ranges, dam release schedule, prune chat usage
+   │   ├─ Cron 07:22 UK    outlook learning: snapshot, check against SEPA daily peaks, re-learn corrections
    │   ├─ SEPA level history (edge-cached), Open-Meteo weather and rain (edge-cached)
    │   ├─ /api/feedback ── GitHub Issues API (private repo)
    │   └─ /api/chat ── Anthropic Messages API → SSE (off)
@@ -36,7 +36,7 @@ Cloudflare Worker (Hono) ── D1 "riverguide"
 
 The edge cache (Cache API, `edgecache.ts`) is per data centre. A change to levels, reports or releases purges only the data centre that made it (for the 15-minute poll, the one the cron ran in); every other data centre catches up when its copy expires, within 5 minutes for the list and 2 for a section page.
 
-The 07:15 job is scheduled at both 06:15 and 07:15 UTC (`15 6,7 * * *`) and only the run that is 07:15 in the UK does the work, so it follows BST and GMT.
+The 07:22 job is scheduled at both 06:22 and 07:22 UTC (`22 6,7 * * *`) and only the run that is 07:22 in the UK does the work, so it follows BST and GMT.
 
 | Path | What |
 |---|---|
@@ -104,7 +104,7 @@ Trend (rising, falling, steady) is SEPA's own indicator for the gauge when it is
 
 ### Outlook learning
 
-Each morning at 07:15 UK time (`src/worker/learning.ts`, method in `src/shared/learning.ts`):
+Each morning at 07:22 UK time (`src/worker/learning.ts`, method in `src/shared/learning.ts`):
 
 1. **Snapshot** every gauge's outlook (the raw model prediction, its inputs and what the site showed) into `outlook_snapshots`.
 2. **Check** earlier snapshots against the daily peaks SEPA has since published (a day's peak appears 1–2 days later).
@@ -152,7 +152,7 @@ The About page's "Feedback and bugs" form (`/about#feedback`) raises an issue in
 There is no tracking or analytics, so there is no cookie banner. The About page's "Privacy and cookies" section (`/about#privacy`, linked from the footer and the terms) says what is stored and for how long. Requests go to privacy@clydeford.net, forwarded by Cloudflare Email Routing. The promises it makes that need upkeep:
 
 - Feedback issues are deleted within 12 months of being dealt with (by hand: the Worker's token can't delete issues).
-- Chat usage rows are deleted after two days (the 03:00 cron).
+- Chat usage rows are deleted after two days (the 03:07 cron).
 
 ## Chat guardrails
 

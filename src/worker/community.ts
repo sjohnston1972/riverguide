@@ -8,7 +8,7 @@ import type { CommunityReport, CommunityReports } from '../shared/types.ts';
 import { getGauge, headlineStation } from './data.ts';
 import { purgeSections } from './edgecache.ts';
 import { type AppEnv, flag } from './env.ts';
-import { DEVICE_COOKIE, deviceCookie, ipHash, readCookie, signDevice, today, verifyDevice, verifyTurnstile } from './guard.ts';
+import { DEVICE_COOKIE, deviceCookie, ipHash, ipNetwork, readCookie, signDevice, today, verifyDevice, verifyTurnstile } from './guard.ts';
 import { levelHistory } from './poll.ts';
 
 const MAX_REPORTS_PER_IP_PER_DAY = 10;
@@ -174,7 +174,7 @@ const clientIp = (c: Context<{ Bindings: AppEnv }>) => c.req.header('cf-connecti
 
 /** Per-IP burst limit shared by every community write (reports, votes, flags, deletes, the bot check). */
 async function overLimit(c: Context<{ Bindings: AppEnv }>): Promise<Response | null> {
-  if ((await c.env.COMMUNITY_LIMITER.limit({ key: clientIp(c) })).success) return null;
+  if ((await c.env.COMMUNITY_LIMITER.limit({ key: ipNetwork(clientIp(c)) })).success) return null;
   return c.json({ error: 'rate', message: 'Slow down a little — try again in a minute.' }, 429);
 }
 

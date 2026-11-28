@@ -63,6 +63,8 @@ export interface GaugeOutlook {
   /** Predicted daily peak tomorrow and the day after (model basis only). */
   tomorrow: LevelRange | null;
   day_after: LevelRange | null;
+  tomorrow_date?: string;
+  day_after_date?: string;
   /** Forecast rain at the gauge today (rest of day included) and tomorrow, mm. */
   rain_today_mm: number;
   rain_tomorrow_mm: number;
@@ -128,6 +130,7 @@ export interface SectionSummary {
   max_level: number | null;
   /** Tomorrow's predicted peak and likely range at the headline gauge (model outlook only). */
   tomorrow: LevelRange | null;
+  tomorrow_date?: string;
 }
 
 /** Hourly levels from `start` (ISO, on the hour), oldest first; null where an hour has no reading. */

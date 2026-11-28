@@ -70,6 +70,27 @@ describe('nextGaugeState', () => {
     expect(JSON.parse(n!.outlook!).at).toBe(later.toISOString());
   });
 
+  it('rewrites an otherwise identical outlook when the UK issue day changes', () => {
+    const before = new Date('2026-10-08T22:55:00Z');
+    const after = new Date('2026-10-08T23:10:00Z');
+    const gauge = row({ forecast_model: model, level_at: before.toISOString() });
+    const f = none();
+    f.rain.set('1', { ...rain, at: before.toISOString() });
+    const first = nextGaugeState(gauge, f, before)!;
+    f.rain.set('1', { ...rain, day: '2026-10-09', at: after.toISOString() });
+    const next = nextGaugeState({ ...gauge, rain: first.rain, outlook: first.outlook }, f, after);
+    expect(JSON.parse(next!.outlook!).at).toBe(after.toISOString());
+  });
+
+  it('clears the outlook when a refresh is missing a required rain total', () => {
+    const f = none();
+    f.rain.set('1', rain);
+    const gauge = row({ forecast_model: model });
+    const first = nextGaugeState(gauge, f, now)!;
+    f.rain.set('1', null);
+    expect(nextGaugeState({ ...gauge, rain: first.rain, outlook: first.outlook }, f, now)).toMatchObject({ rain: null, outlook: null });
+  });
+
   it('clears the outlook when the reading goes stale', () => {
     const stored = JSON.stringify({ basis: 'trend', direction: 'steady', tomorrow: null, day_after: null, rain_today_mm: 1, rain_tomorrow_mm: 1, at: now.toISOString() });
     const n = nextGaugeState(row({ forecast_model: model, rain: JSON.stringify(rain), outlook: stored, level_at: '2026-10-08T07:00:00.000Z' }), none(), now);

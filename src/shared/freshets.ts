@@ -121,7 +121,8 @@ export function parseFreshetSchedule(sheets: OdsSheets): FreshetRelease[] {
       const end = dateTime(r[col.endDate], r[col.endTime]);
       const volume_m3 = num(r[col.volume]);
       if (!location || !start || !end || end <= start || volume_m3 == null || volume_m3 <= 0) continue;
-      const hours = num(r[col.hours]) ?? (Date.parse(`${end}Z`) - Date.parse(`${start}Z`)) / 3_600_000;
+      const hours = num(r[col.hours]) ?? (ukLocalInstant(end) - ukLocalInstant(start)) / 3_600_000;
+      if (hours <= 0) continue;
       out.push({ location, start, end, volume_m3, hours });
     }
     return out;
@@ -185,6 +186,13 @@ export function ukLocalNow(now = new Date()): string {
       .map((x) => [x.type, x.value]),
   );
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+function ukLocalInstant(local: string): number {
+  const gmt = Date.parse(`${local}Z`);
+  const bst = gmt - 3_600_000;
+  // Prefer the first occurrence if the clocks repeat the local time.
+  return ukLocalNow(new Date(bst)) === local ? bst : gmt;
 }
 
 /** "Release today" means water in the river at some point between 08:00 and 20:00 UK time. */

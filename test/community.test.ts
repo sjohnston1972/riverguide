@@ -96,3 +96,15 @@ describe('secondPersonLevel', () => {
     expect(secondPersonLevel(pts.slice(0, 2), 'lowest')).toBeNull();
   });
 });
+it('chooses an optimal split near the estimate when tied splits are separated', () => {
+  const below = [p(0.5, 'too_low'), p(0.9, 'too_low')];
+  const above = [p(0.6, 'good'), p(1, 'good')];
+  expect(splitLevel(below, above, 0.85)).toBe(0.95);
+});
+
+it('keeps an estimate that separates reports, including a single opposite-side report', () => {
+  const runnable = [1, 1.1, 1.2, 1.5].map((level) => p(level, 'good'));
+  const points = [...runnable, p(0.3, 'too_low')];
+  expect(deriveBand(points, { min: 0.9, max: 1.6 })?.min_level).toBe(0.9);
+  expect(deriveBand([...points, p(0.4, 'too_low')], { min: 0.9, max: 1.6 })?.min_level).toBe(0.9);
+});

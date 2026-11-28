@@ -37,6 +37,16 @@ describe('lookupChange', () => {
 });
 
 describe('predictLevels', () => {
+  it('clamps both first-day bounds before compounding the second day', () => {
+    const changes = med.map((_, i) => i % RAIN_NODES.length === 0 ? -0.15 : 0.3);
+    const floorModel = {
+      ...model, med: changes, p10: changes.map((v) => v - 0.05), p90: changes.map((v) => v + 0.05),
+    };
+    const outlook = predictLevels(floorModel, 0.2, { yesterday: 0, today: 0, tomorrow: 0, dayAfter: 2 });
+    expect(outlook.tomorrow).toEqual({ level: 0.2, lo: 0.2, hi: 0.2 });
+    expect(outlook.dayAfter).toEqual({ level: 0.5, lo: 0.45, hi: 0.55 });
+  });
+
   it('recedes when dry, rises with rain, and widens the range for the day after', () => {
     const dry = predictLevels(model, 1.0, { yesterday: 0, today: 0, tomorrow: 0, dayAfter: 0 });
     expect(dry.tomorrow.level).toBeCloseTo(0.9, 3);

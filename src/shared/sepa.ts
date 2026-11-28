@@ -24,17 +24,37 @@ export interface SepaSeries {
 }
 
 /** Optional authentication (SEPA API key -> bearer token). Without it, the public keyless access is used. */
-type AuthProvider = () => Promise<Record<string, string>>;
+type AuthProvider = (rejectedAuthorization?: string) => Promise<Record<string, string>>;
 let authHeaders: AuthProvider = async () => ({});
 export function setSepaAuth(provider: AuthProvider): void {
   authHeaders = provider;
 }
 
 async function getJson(params: string, fetcher: typeof fetch): Promise<unknown> {
-  const auth = await authHeaders();
-  let res = await fetcher(`${KIWIS}&${params}`, { headers: { accept: 'application/json', ...auth } });
+  try {
+    return await requestJson(params, fetcher);
+  } catch (err) {
+    if (err instanceof UpstreamError) throw err;
+    throw new UpstreamError('SEPA', `SEPA: ${String(err)}`);
+  }
+}
+
+async function requestJson(params: string, fetcher: typeof fetch): Promise<unknown> {
+  const provider = authHeaders;
+  let auth = await provider();
+  const request = (headers: Record<string, string>) =>
+    fetcher(`${KIWIS}&${params}`, { headers: { accept: 'application/json', ...headers }, signal: AbortSignal.timeout(15_000) });
+  let res = await request(auth);
+  if (res.status === 401 && auth.authorization) {
+    await res.body?.cancel();
+    auth = await provider(auth.authorization);
+    res = await request(auth);
+  }
   // 429 with the API key: its daily credits are used up. The public keyless access has its own allowance.
-  if (res.status === 429 && Object.keys(auth).length) res = await fetcher(`${KIWIS}&${params}`, { headers: { accept: 'application/json' } });
+  if (res.status === 429 && Object.keys(auth).length) {
+    await res.body?.cancel();
+    res = await request({});
+  }
   if (!res.ok) throw new UpstreamError('SEPA', `SEPA ${res.status} for ${params.split('&')[0]}`);
   const body = (await res.json()) as unknown;
   if (body && typeof body === 'object' && !Array.isArray(body) && (body as { type?: string }).type === 'error') {
@@ -47,7 +67,7 @@ async function getJson(params: string, fetcher: typeof fetch): Promise<unknown> 
 export function parseTable(raw: unknown): Record<string, string>[] {
   if (!Array.isArray(raw) || raw.length === 0 || !Array.isArray(raw[0])) return [];
   const [header, ...rows] = raw as string[][];
-  return rows.map((row) => Object.fromEntries(header.map((h, i) => [h, row[i]])));
+  return rows.filter(Array.isArray).map((row) => Object.fromEntries(header.map((h, i) => [h, row[i]])));
 }
 
 function num(v: string | undefined | null): number | null {
@@ -57,7 +77,7 @@ function num(v: string | undefined | null): number | null {
 }
 
 function text(v: string | undefined | null): string | null {
-  if (v == null) return null;
+  if (typeof v !== 'string') return null;
   const t = v.trim();
   return t === '' || t === '---' || t === '0' ? null : t;
 }
@@ -75,14 +95,14 @@ export async function fetchLevelStations(fetcher: typeof fetch = fetch): Promise
 
   const stationByNo = new Map(parseTable(stations).map((s) => [s.station_no, s]));
   const bandsByNo = new Map(
-    (Array.isArray(bands) ? (bands as Record<string, string>[]) : []).map((b) => [b.station_no, b]),
+    (Array.isArray(bands) ? (bands as Record<string, string>[]) : []).filter((b) => typeof b?.station_no === 'string').map((b) => [b.station_no, b]),
   );
 
   const out: SepaStation[] = [];
   const seen = new Set<string>();
   for (const row of parseTable(series)) {
     const s = stationByNo.get(row.station_no);
-    if (!s || seen.has(row.station_no)) continue;
+    if (!s || !text(row.station_no) || !text(row.ts_id) || !text(s.station_name) || seen.has(row.station_no)) continue;
     const lat = num(s.station_latitude);
     const lon = num(s.station_longitude);
     if (lat == null || lon == null) continue;

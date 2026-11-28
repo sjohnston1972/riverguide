@@ -82,8 +82,31 @@ export function today(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
+/** Keep IPv6 privacy addresses on the same network under one identity. */
+export function ipNetwork(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  let address: string;
+  try {
+    address = new URL(`http://[${ip}]/`).hostname.slice(1, -1);
+  } catch {
+    return ip;
+  }
+  if (address.startsWith('::ffff:')) {
+    const parts = address.slice(7).split(':').flatMap((part) => {
+      const n = Number.parseInt(part, 16);
+      return [n >> 8, n & 255];
+    });
+    return parts.join('.');
+  }
+  const [head, tail] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right];
+  return `${groups.slice(0, 4).join(':')}::/64`;
+}
+
 export async function ipHash(secret: string, ip: string): Promise<string> {
-  return (await hmac(secret, `ip:${ip}`)).slice(0, 22);
+  return (await hmac(secret, `ip:${ipNetwork(ip)}`)).slice(0, 22);
 }
 
 /** Increments today's count for this IP and reports whether it is still within quota. */

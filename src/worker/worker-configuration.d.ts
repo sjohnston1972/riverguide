@@ -5,6 +5,7 @@ interface __BaseEnv_Env {
 	DB: D1Database;
 	CHAT_LIMITER: RateLimit;
 	COMMUNITY_LIMITER: RateLimit;
+	PUBLIC_READ_LIMITER: RateLimit;
 	CHAT_ENABLED: "false";
 	COMMUNITY_ENABLED: "true";
 	DAILY_SPEND_CAP_USD: "3";

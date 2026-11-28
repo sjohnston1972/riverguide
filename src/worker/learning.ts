@@ -1,4 +1,4 @@
-// Daily learning job (about 07:15 UK, see index.ts): save every gauge's outlook,
+// Daily learning job (07:22 UK, see index.ts): save every gauge's outlook,
 // check earlier ones against the daily peaks SEPA has since published, and
 // re-learn each gauge's corrections (the method is in shared/learning.ts).
 // About 3 SEPA requests and a few hundred D1 writes a day.
