@@ -17,8 +17,9 @@ import {
   type StatusFilter,
 } from '../filters.ts';
 import { FAVOURITES_EVENT, favButton, favourites } from '../favourites.ts';
+import { summaryNow } from '../freshness.ts';
 import { ICONS } from '../icons.ts';
-import { clockTime, gradeLabel, STEP_LABEL } from '../labels.ts';
+import { clockDate, gradeLabel, STEP_LABEL } from '../labels.ts';
 import type { AppCtx, Page } from '../main.ts';
 import type { SectionsMap } from '../mapview.ts';
 import { replaceUrl, type Route } from '../router.ts';
@@ -39,6 +40,8 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   let loadError: string | null = null;
   /** A background refresh failed: the list still shows the last levels, and says so. */
   let refreshFailed = false;
+  /** When the levels last arrived, for reloading as soon as the app is looked at again. */
+  let loadedAt = 0;
   /** Row elements by section, reused while filtering; new data (new objects) or a favourites change rebuilds them. */
   let rows = new WeakMap<SectionSummary, HTMLLIElement>();
   const rowFor = (s: SectionSummary) => {
@@ -262,11 +265,11 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     }
 
     const { shown } = applyFilters(sections, filters, favourites());
-    // How old the levels are, from the newest current reading (not the poll schedule).
-    const newest = sections.reduce<string | null>((m, s) => (s.level_at && !s.stale && (!m || s.level_at > m) ? s.level_at : m), null);
+    // How old the levels are, from the newest reading (not the poll schedule). A saved copy's readings may all be old.
+    const newest = sections.reduce<string | null>((m, s) => (s.level_at && (!m || s.level_at > m) ? s.level_at : m), null);
     const noSignal = sectionsOffline();
     sub.hidden = !(refreshFailed || noSignal);
-    sub.textContent = `${noSignal ? 'No connection' : "Couldn't refresh the levels"}${newest ? `; showing levels from ${clockTime(newest)}` : ''}.`;
+    sub.textContent = `${noSignal ? 'No connection' : "Couldn't refresh the levels"}${newest ? `; showing levels from ${clockDate(newest)}` : ''}.`;
     resultCount.textContent = shown.length === sections.length ? `${shown.length} sections` : `Showing ${shown.length} of ${sections.length} sections`;
 
     if (view === 'list') renderList(shown);
@@ -342,12 +345,18 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     try {
       const data = await api.sections(force);
       if (destroyed) return;
-      sections = data;
+      // A saved copy (no signal) can be hours old: what was current when it was saved may not be now.
+      sections = data.map((s) => summaryNow(s));
+      loadedAt = Date.now();
       refreshFailed = false;
     } catch (e) {
       if (destroyed) return;
       if (!sections) loadError = e instanceof Error ? e.message : 'Network error.';
-      else refreshFailed = true;
+      else {
+        refreshFailed = true;
+        // Still showing the last levels, and they keep ageing.
+        sections = sections.map((s) => summaryNow(s));
+      }
     }
     renderResults();
   }
@@ -358,6 +367,13 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   const timer = window.setInterval(() => {
     if (document.visibilityState === 'visible') void load(true, true);
   }, REFRESH_MS);
+  // Back in view (a tab switched to, the installed app reopened): timers don't run while hidden, so
+  // don't wait for the next one when the levels are already old.
+  const onWake = () => {
+    if (document.visibilityState === 'visible' && sections && Date.now() - loadedAt >= REFRESH_MS) void load(true, true);
+  };
+  document.addEventListener('visibilitychange', onWake);
+  window.addEventListener('pageshow', onWake);
   // Starring in the list (or another tab) changes what the favourites filter shows.
   const onFavourites = () => {
     rows = new WeakMap(); // stars on reused rows would be out of date
@@ -377,6 +393,8 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     destroy() {
       destroyed = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('pageshow', onWake);
       document.removeEventListener(FAVOURITES_EVENT, onFavourites);
       window.clearTimeout(searchTimer);
       WIDE.removeEventListener('change', placeViewNav);

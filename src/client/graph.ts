@@ -16,7 +16,7 @@ export interface GraphOptions {
   fill?: boolean;
   /** Hourly rain at the gauge, past and forecast. */
   rain?: RainSeries | null;
-  /** The gauge's outlook, drawn on from the latest reading when there is rain to run on with. */
+  /** The gauge's outlook, drawn on from the latest reading (with or without the rain series). */
   outlook?: GaugeOutlook | null;
   /** Length of the history period in days: sets the rain bar width and the time labels. */
   days?: number;
@@ -71,16 +71,17 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
   const days = opts.days ?? 2;
   const now = Date.now();
   const today = ukMidnight(now);
-  // With rain the graph runs on to the end of the day after tomorrow.
-  const end = rain ? today + 3 * DAY : null;
   const last = points.length ? points[points.length - 1] : null;
   /** The outlook's predicted levels, placed at midday on their days. */
   const ahead: Array<{ name: string; t: number; r: LevelRange }> = [];
-  if (rain && last && opts.outlook?.tomorrow) {
+  // The rain series is a separate fetch that can fail: the outlook doesn't wait on it.
+  if (last && opts.outlook?.tomorrow) {
     ahead.push({ name: 'Tomorrow', t: today + DAY + 12 * HOUR, r: opts.outlook.tomorrow });
     const t = today + 2 * DAY + 12 * HOUR;
     if (opts.outlook.day_after) ahead.push({ name: dayFmt.format(t), t, r: opts.outlook.day_after });
   }
+  // With rain or an outlook the graph runs on to the end of the day after tomorrow.
+  const end = rain || ahead.length ? today + 3 * DAY : null;
   let plot: uPlot | null = null;
   /** Plot height: fixed, or what the container leaves after everything else uPlot draws (the legend). */
   const plotHeight = () => {
@@ -144,7 +145,9 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
 
     /** Rain bars in a strip above the plot, a line at now, and the outlook curve and its range. */
     const drawAhead = (u: uPlot) => {
-      if (!rain) return;
+      if (!rain && !ahead.length) return;
+      // No rain series: no bars, but still the line at now and the outlook.
+      const series: RainSeries = rain ?? { station_no: '', period: '', start: new Date(now).toISOString(), mm: [] };
       const ctx = u.ctx;
       const { left, top, width, height } = u.bbox;
       const X = (t: number) => u.valToPos(t / 1000, 'x', true);
@@ -160,7 +163,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
 
       // Rain hangs from the top; rain still to come carries on below what has fallen, paler.
       const size = barSize(days);
-      const bars = rainBars(rain, from, to, size, now);
+      const bars = rainBars(series, from, to, size, now);
       const scale = Math.max(barScaleFloor(size), ...bars.map((b) => b.mm + b.forecastMm));
       const room = stripH - 14 * dpr;
       for (const b of bars) {
@@ -179,7 +182,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       const placed: number[] = [];
-      const totals = dayTotals(rain, from, to, now).sort((a, b) => b.mm + b.forecastMm - (a.mm + a.forecastMm));
+      const totals = dayTotals(series, from, to, now).sort((a, b) => b.mm + b.forecastMm - (a.mm + a.forecastMm));
       for (const d of totals) {
         const mm = d.mm + d.forecastMm;
         if (mm < (days > 7 ? 8 : 1)) continue;
@@ -197,7 +200,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
         ctx.lineWidth = dpr;
         ctx.setLineDash([3 * dpr, 3 * dpr]);
         ctx.beginPath();
-        ctx.moveTo(xn, stripTop);
+        ctx.moveTo(xn, rain ? stripTop : top);
         ctx.lineTo(xn, top + height);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -270,6 +273,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
       }
       ctx.restore();
 
+      if (!rain) return;
       ctx.fillStyle = c.quiet;
       ctx.font = `600 ${10 * dpr}px system-ui, sans-serif`;
       ctx.textAlign = 'right';
@@ -342,7 +346,7 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
         },
       },
       axes: [
-        { stroke: c.ink, grid: { stroke: c.rule, width: 1 }, ticks: { stroke: c.rule, width: 1 }, values: xValues(rain ? days : undefined) },
+        { stroke: c.ink, grid: { stroke: c.rule, width: 1 }, ticks: { stroke: c.rule, width: 1 }, values: xValues(end != null ? days : undefined) },
         {
           stroke: c.ink,
           grid: { stroke: c.rule, width: 1 },
@@ -396,15 +400,15 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
       },
     };
     plot = new uPlot(options, [xs, ys], el);
-    if (rain) {
+    if (rain || ahead.length) {
       const narrow = el.clientWidth < 420;
-      const start = Date.parse(rain.start);
-      const due = rain.mm.some((mm, i) => mm > 0 && start + (i + 1) * HOUR > now);
+      const start = rain ? Date.parse(rain.start) : 0;
+      const due = !!rain && rain.mm.some((mm, i) => mm > 0 && start + (i + 1) * HOUR > now);
       plot.root.append(
         h(
           'div',
           { class: 'graph-key', 'aria-hidden': 'true' },
-          h('span', null, h('i', { class: 'k-rain' }), narrow ? 'Rain' : 'Rain at the gauge'),
+          rain ? h('span', null, h('i', { class: 'k-rain' }), narrow ? 'Rain' : 'Rain at the gauge') : null,
           due ? h('span', null, h('i', { class: 'k-rain-due' }), 'Forecast rain') : null,
           ahead.length ? h('span', null, h('i', { class: 'k-outlook' }), narrow ? 'Outlook' : 'Outlook, likely range') : null,
         ),

@@ -91,6 +91,15 @@ export function clockTime(iso: string, now = Date.now()): string {
   return day(d) === day(new Date(now)) ? time : `${d.toLocaleDateString('en-GB', { ...tz, weekday: 'short' })} ${time}`;
 }
 
+/** "14:32" today, "14:32 on Fri 27 Nov" on another day (UK time): for saved levels, which can be days old. */
+export function clockDate(iso: string, now = Date.now()): string {
+  const tz = { timeZone: 'Europe/London' } as const;
+  const d = new Date(iso);
+  const day = (x: Date) => x.toLocaleDateString('en-GB', tz);
+  const time = d.toLocaleTimeString('en-GB', { ...tz, hour: '2-digit', minute: '2-digit' });
+  return day(d) === day(new Date(now)) ? time : `${time} on ${d.toLocaleDateString('en-GB', { ...tz, weekday: 'short', day: 'numeric', month: 'short' })}`;
+}
+
 /** "Sat": the UK weekday `days` after the UK day of `iso` (an outlook's tomorrow is 1, the day after 2). */
 export function weekdayAfter(iso: string, days: number): string {
   const at = new Date(iso);

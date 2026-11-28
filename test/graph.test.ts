@@ -1,0 +1,68 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GaugeOutlook, LevelPoint, RainSeries } from '../src/shared/types.ts';
+
+// uPlot needs a real canvas: stand in for it, keeping the options the graph builds.
+const m = vi.hoisted(() => ({ options: [] as any[] }));
+vi.mock('uplot', () => ({
+  default: class {
+    root = document.createElement('div');
+    width = 300;
+    height = 220;
+    constructor(options: unknown, _data: unknown, el: HTMLElement) {
+      m.options.push(options);
+      el.append(this.root);
+    }
+    setSize(): void {}
+    destroy(): void {
+      this.root.remove();
+    }
+  },
+}));
+vi.mock('uplot/dist/uPlot.min.css', () => ({}));
+
+import { levelGraph } from '../src/client/graph.ts';
+
+const now = Date.parse('2026-11-28T12:00:00Z');
+const points: LevelPoint[] = Array.from({ length: 49 }, (_, i) => ({ t: new Date(now - (48 - i) * 3_600_000).toISOString(), v: 0.6 + i * 0.002 }));
+const outlook: GaugeOutlook = { basis: 'model', direction: 'rise', tomorrow: { level: 1, lo: 0.9, hi: 1.2 }, day_after: { level: 0.9, lo: 0.7, hi: 1.1 }, rain_today_mm: 4, rain_tomorrow_mm: 9, at: new Date(now).toISOString() };
+const rain: RainSeries = { station_no: 'G1', period: 'P2D', start: new Date(now - 48 * 3_600_000).toISOString(), mm: Array.from({ length: 120 }, () => 0.5) };
+
+/** Where the x axis ends for readings that stop at `now`, in ms. */
+const xEnd = () => m.options.at(-1).scales.x.range(null, (now - 48 * 3_600_000) / 1000, now / 1000)[1] * 1000;
+const yTop = () => m.options.at(-1).scales.y.range(null, 0.6, 0.7)[1];
+
+describe('levelGraph', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now });
+    m.options.length = 0;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('draws the outlook when the rain series failed to load', () => {
+    const el = document.createElement('div');
+    const g = levelGraph(el, points, { rain: null, outlook, days: 2 });
+    // The graph runs on past now to make room for the next two days, and fits the outlook's range.
+    expect(xEnd()).toBeGreaterThan(now + 48 * 3_600_000);
+    expect(yTop()).toBeGreaterThan(1.2);
+    // The key names the outlook, and no rain that isn't there (the short wording: the test page has no width).
+    expect(el.querySelector('.graph-key')?.textContent).toBe('Outlook');
+    g.destroy();
+  });
+
+  it('ends at the latest reading with neither rain nor an outlook', () => {
+    const el = document.createElement('div');
+    const g = levelGraph(el, points, { rain: null, outlook: null, days: 2 });
+    expect(xEnd()).toBe(now);
+    expect(el.querySelector('.graph-key')).toBeNull();
+    g.destroy();
+  });
+
+  it('still shows rain and the outlook together', () => {
+    const el = document.createElement('div');
+    const g = levelGraph(el, points, { rain, outlook, days: 2 });
+    expect(xEnd()).toBeGreaterThan(now + 48 * 3_600_000);
+    expect(el.querySelector('.graph-key')?.textContent).toBe('RainForecast rainOutlook');
+    g.destroy();
+  });
+});

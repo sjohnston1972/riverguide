@@ -49,7 +49,8 @@
     height: 22px;
   }
 
-  .river-phone .river-head .river-sub {
+  .river-phone .river-head .river-sub,
+  .river-phone .river-head .river-offline {
     grid-column: 1 / -1;
   }
 
@@ -319,8 +320,10 @@
     padding: 10px 14px;
   }
 
-  /* Tabs along the bottom, in thumb reach. */
+  /* Tabs along the bottom, in thumb reach. They come before the panels in the page (river.ts), so
+     a keyboard or screen reader meets them first. */
   .river-phone .panel-tabs {
+    order: 1;
     flex: none;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));

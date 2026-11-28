@@ -27,6 +27,14 @@
   font-size: 0.85rem;
 }
 
+/* "No connection. Levels from 14:32": the page is the copy saved on this phone. */
+.river-offline {
+  margin: 0;
+  color: var(--st-low-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .river-grid {
   display: grid;
   gap: 20px;
