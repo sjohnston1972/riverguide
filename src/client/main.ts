@@ -214,6 +214,19 @@ function render(route: Route, nav: { pop: boolean }): void {
 startBackGuard();
 startRouter(render);
 
+// After a deploy, an open tab's dynamic imports can point at removed hashed chunks. Reload once for the new shell.
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    const last = Number(sessionStorage.getItem('rg:preload-reload') ?? 0);
+    if (Date.now() - last < 30_000) return;
+    sessionStorage.setItem('rg:preload-reload', String(Date.now()));
+  } catch {
+    return;
+  }
+  event.preventDefault();
+  location.reload();
+});
+
 // Offline support (public/sw.js): the app and the last levels seen still open with no signal.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => undefined));

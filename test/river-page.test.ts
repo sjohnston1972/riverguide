@@ -86,7 +86,7 @@ vi.mock('../src/client/community.ts', () => ({
     const el = document.createElement('section');
     el.id = 'report';
     el.tabIndex = -1;
-    return el;
+    return { el, destroy: () => undefined };
   },
 }));
 

@@ -374,9 +374,12 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   };
   document.addEventListener('visibilitychange', onWake);
   window.addEventListener('pageshow', onWake);
-  // Starring in the list (or another tab) changes what the favourites filter shows.
+  // Starring in the list (or another tab) changes what the favourites filter shows,
+  // and starring the first or unstarring the last flips the personal default.
   const onFavourites = () => {
     rows = new WeakMap(); // stars on reused rows would be out of date
+    replaceUrl(`${view === 'map' ? '/map' : '/'}${filtersToQuery(filters, favDefault())}`);
+    syncControls();
     if (filters.fav) renderResults();
   };
   document.addEventListener(FAVOURITES_EVENT, onFavourites);

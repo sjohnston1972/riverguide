@@ -344,6 +344,11 @@ export interface ReleasesOverview {
 
 export interface LoraOverview {
   ebbs: LoraEbb[];
+  /** UK date range (YYYY-MM-DD) covered by this forecast. */
+  from: string;
+  to: string;
+  /** Working ebbs earlier today (UK) that have already finished. */
+  earlier_today: LoraEbb[];
   /** Tide-table range thresholds, metres. */
   min_range: number;
   big_range: number;

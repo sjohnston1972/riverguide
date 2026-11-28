@@ -9,6 +9,7 @@ import {
   rainBetween,
   recentSlope,
   ukMidnight,
+  ukTime,
 } from "../src/client/rainlayer.ts";
 import type { RainSeries } from "../src/shared/types.ts";
 
@@ -28,6 +29,56 @@ describe("ukMidnight", () => {
     expect(
       new Date(ukMidnight(Date.parse("2026-12-09T08:15:00Z"))).toISOString(),
     ).toBe("2026-12-09T00:00:00.000Z");
+  });
+
+  it("handles both UK clock-change days (23-hour spring forward and 25-hour fall back)", () => {
+    // 29 Mar 2026: clocks spring forward at 01:00Z (GMT -> BST). Day is 00:00Z..23:00Z (23 h).
+    const springNoon = Date.parse("2026-03-29T11:00:00Z");
+    expect(new Date(ukMidnight(springNoon)).toISOString()).toBe("2026-03-29T00:00:00.000Z");
+    expect(new Date(ukTime(springNoon, 1, 0)).toISOString()).toBe("2026-03-29T23:00:00.000Z");
+    expect(ukTime(springNoon, 1, 0) - ukMidnight(springNoon)).toBe(23 * HOUR);
+    expect(new Date(ukTime(springNoon, 1, 12)).toISOString()).toBe("2026-03-30T11:00:00.000Z");
+
+    // 25 Oct 2026: clocks fall back at 01:00Z (BST -> GMT). Day is 24 Oct 23:00Z..26 Oct 00:00Z (25 h).
+    const autumnNoon = Date.parse("2026-10-25T12:00:00Z");
+    expect(new Date(ukMidnight(autumnNoon)).toISOString()).toBe("2026-10-24T23:00:00.000Z");
+    expect(new Date(ukTime(autumnNoon, 1, 0)).toISOString()).toBe("2026-10-26T00:00:00.000Z");
+    expect(ukTime(autumnNoon, 1, 0) - ukMidnight(autumnNoon)).toBe(25 * HOUR);
+    expect(new Date(ukTime(autumnNoon, 1, 12)).toISOString()).toBe("2026-10-26T12:00:00.000Z");
+  });
+});
+
+describe("clock-change rain grouping", () => {
+  it("groups all 23 hours of spring-forward day and all 25 hours of fall-back day into one day total", () => {
+    const springStart = "2026-03-29T00:00:00Z";
+    const springRain = series(springStart, new Array(23).fill(1));
+    const springFrom = Date.parse(springStart);
+    const springTo = springFrom + 23 * HOUR;
+    expect(dayTotals(springRain, springFrom, springTo, springTo)).toEqual([
+      { start: springFrom, mm: 23, forecastMm: 0 },
+    ]);
+    const spring6h = rainBars(springRain, springFrom, springTo, 6 * HOUR, springTo);
+    expect(spring6h.map((b) => [new Date(b.t).toISOString(), b.size / HOUR, b.mm])).toEqual([
+      ["2026-03-29T00:00:00.000Z", 5, 5],
+      ["2026-03-29T05:00:00.000Z", 6, 6],
+      ["2026-03-29T11:00:00.000Z", 6, 6],
+      ["2026-03-29T17:00:00.000Z", 6, 6],
+    ]);
+
+    const autumnStart = "2026-10-24T23:00:00Z";
+    const autumnRain = series(autumnStart, new Array(25).fill(1));
+    const autumnFrom = Date.parse(autumnStart);
+    const autumnTo = autumnFrom + 25 * HOUR;
+    expect(dayTotals(autumnRain, autumnFrom, autumnTo, autumnTo)).toEqual([
+      { start: autumnFrom, mm: 25, forecastMm: 0 },
+    ]);
+    const autumn6h = rainBars(autumnRain, autumnFrom, autumnTo, 6 * HOUR, autumnTo);
+    expect(autumn6h.map((b) => [new Date(b.t).toISOString(), b.size / HOUR, b.mm])).toEqual([
+      ["2026-10-24T23:00:00.000Z", 7, 7],
+      ["2026-10-25T06:00:00.000Z", 6, 6],
+      ["2026-10-25T12:00:00.000Z", 6, 6],
+      ["2026-10-25T18:00:00.000Z", 6, 6],
+    ]);
   });
 });
 
@@ -125,5 +176,80 @@ describe("outlookCurve", () => {
     const bend = (i: number) =>
       (slope(i + 1) - slope(i)) / ((c[i + 1][0] - c[i][0]) / HOUR);
     expect(bend(mid - 2) / bend(mid)).toBeCloseTo(1, 1);
+  });
+
+  it("caps a fast rising or falling entry slope so the curve stays near the levels it joins", () => {
+    // Issue #71 evidence: 0.60 m rising at +0.10 m/h toward 0.50 m 30 hours on used to peak at 1.155 m.
+    const rising = outlookCurve(
+      [
+        [t0, 0.6],
+        [t0 + 30 * HOUR, 0.5],
+      ],
+      0.1,
+      48,
+    );
+    expect(Math.max(...rising.map(([, v]) => v))).toBeLessThanOrEqual(0.621);
+    expect(Math.min(...rising.map(([, v]) => v))).toBeGreaterThanOrEqual(0.479);
+
+    // Fast falling river headed for a slightly higher level must not plunge below zero.
+    const falling = outlookCurve(
+      [
+        [t0, 0.5],
+        [t0 + 30 * HOUR, 0.6],
+      ],
+      -0.1,
+      48,
+    );
+    expect(Math.min(...falling.map(([, v]) => v))).toBeGreaterThanOrEqual(0.479);
+    expect(Math.max(...falling.map(([, v]) => v))).toBeLessThanOrEqual(0.621);
+
+    // Three knots stay C2 smooth even when the entry slope is clamped.
+    const three = outlookCurve(
+      [
+        [t0, 0.6],
+        [t0 + 30 * HOUR, 0.5],
+        [t0 + 54 * HOUR, 0.45],
+      ],
+      0.1,
+      600,
+    );
+    expect(Math.max(...three.map(([, v]) => v))).toBeLessThanOrEqual(0.621);
+    expect(Math.min(...three.map(([, v]) => v))).toBeGreaterThanOrEqual(0.429);
+    const slope = (i: number) =>
+      (three[i + 1][1] - three[i][1]) / ((three[i + 1][0] - three[i][0]) / HOUR);
+    const mid = three.findIndex(([t]) => Math.abs(t - (t0 + 30 * HOUR)) < 1);
+    expect(slope(mid - 1)).toBeCloseTo(slope(mid), 4);
+  });
+
+  it("guards zero and negative time intervals without producing NaN", () => {
+    expect(
+      outlookCurve(
+        [
+          [t0, 0.6],
+          [t0, 0.5],
+        ],
+        0.05,
+      ),
+    ).toEqual([]);
+    expect(
+      outlookCurve(
+        [
+          [t0, 0.6],
+          [t0 - HOUR, 0.5],
+        ],
+        0.05,
+      ),
+    ).toEqual([]);
+    const skipped = outlookCurve(
+      [
+        [t0, 0.6],
+        [t0 - HOUR, 0.5],
+        [t0 + 24 * HOUR, 0.45],
+      ],
+      0.01,
+      12,
+    );
+    expect(skipped.length).toBeGreaterThan(2);
+    expect(skipped.every(([t, v]) => Number.isFinite(t) && Number.isFinite(v))).toBe(true);
   });
 });

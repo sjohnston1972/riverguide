@@ -44,7 +44,7 @@ describe('communityPanel', () => {
   it('reads the Turnstile key when a vote needs it, not when the panel is drawn', async () => {
     // A direct link to a river: the panel is drawn before /api/config has answered.
     let key: string | null = null;
-    const panel = communityPanel({ slug: 'test', gaugeName: 'Test Bridge', siteKey: () => key, data: Promise.resolve(reports()), onChange: () => undefined });
+    const panel = communityPanel({ slug: 'test', gaugeName: 'Test Bridge', siteKey: () => key, data: Promise.resolve(reports()), onChange: () => undefined }).el;
     await vi.waitFor(() => expect(panel.querySelector('.vote')).not.toBeNull());
     key = 'site-key';
     panel.querySelector<HTMLButtonElement>('.vote')!.click();
@@ -54,7 +54,7 @@ describe('communityPanel', () => {
   });
 
   it('skips the check when the site has no key', async () => {
-    const panel = communityPanel({ slug: 'test', gaugeName: null, siteKey: () => null, data: Promise.resolve(reports()), onChange: () => undefined });
+    const panel = communityPanel({ slug: 'test', gaugeName: null, siteKey: () => null, data: Promise.resolve(reports()), onChange: () => undefined }).el;
     await vi.waitFor(() => expect(panel.querySelector('.vote')).not.toBeNull());
     panel.querySelector<HTMLButtonElement>('.vote')!.click();
     await vi.waitFor(() => expect(m.verifyDevice).toHaveBeenCalledWith(null));

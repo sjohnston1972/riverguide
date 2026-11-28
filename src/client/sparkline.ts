@@ -4,7 +4,7 @@
 // The curve and range are drawn the way the level graph draws them (rainlayer.ts).
 
 import type { LevelPoint, SectionSummary } from '../shared/types.ts';
-import { DAY, HOUR, outlookCurve, recentSlope, ukMidnight } from './rainlayer.ts';
+import { DAY, HOUR, outlookCurve, recentSlope, ukTime } from './rainlayer.ts';
 
 /** Drawing units; CSS sets the size on the page (smaller on phones), and strokes don't scale. */
 export const SPARK_W = 88;
@@ -41,7 +41,7 @@ const f = (n: number) => Math.round(n * 10) / 10;
  * tomorrow (UK), where the level graph also puts tomorrow's predicted peak, so "now" lines up
  * down the list whether or not a river has an outlook.
  */
-export function sparkGeometry(s: SparkInput, w = SPARK_W, h = SPARK_H): SparkGeometry | null {
+export function sparkGeometry(s: SparkInput, w = SPARK_W, h = SPARK_H, now = Date.now()): SparkGeometry | null {
   if (!s.recent || s.level == null || !s.level_at) return null;
   const t0 = Date.parse(s.level_at);
   if (!Number.isFinite(t0)) return null;
@@ -55,13 +55,12 @@ export function sparkGeometry(s: SparkInput, w = SPARK_W, h = SPARK_H): SparkGeo
   past.push([t0, s.level]);
   if (past.length < 2) return null;
 
-  const tomorrow = s.tomorrow_date
-    ? ukMidnight(Date.parse(s.tomorrow_date + 'T12:00:00Z')) + 12 * HOUR
-    : ukMidnight(t0) + DAY + 12 * HOUR;
+  const tomorrow = s.tomorrow_date ? ukTime(Date.parse(s.tomorrow_date + 'T12:00:00Z'), 0, 12) : ukTime(now, 1, 12);
+  const end = Math.max(tomorrow, t0);
   let mid: Array<[number, number]> = [];
   let up: number[] = [];
   let down: number[] = [];
-  if (s.tomorrow) {
+  if (s.tomorrow && tomorrow > t0) {
     const r = s.tomorrow;
     const slope = recentSlope(past.map(([t, v]): LevelPoint => ({ t: new Date(t).toISOString(), v })));
     mid = outlookCurve([[t0, s.level], [tomorrow, r.level]], slope, 24);
@@ -77,7 +76,7 @@ export function sparkGeometry(s: SparkInput, w = SPARK_W, h = SPARK_H): SparkGeo
   const span = Math.max(hi0 - lo0, MIN_SPAN_M) * 1.15;
   const lo = (hi0 + lo0) / 2 - span / 2;
   const hi = lo + span;
-  const X = (t: number) => PAD + ((t - from) / (tomorrow - from)) * (w - 2 * PAD);
+  const X = (t: number) => PAD + ((t - from) / (end - from)) * (w - 2 * PAD);
   const Y = (v: number) => PAD + ((hi - v) / span) * (h - 2 * PAD);
   const pt = (t: number, v: number) => `${f(X(t))},${f(Y(v))}`;
 
@@ -120,9 +119,9 @@ function el(tag: string, attrs: Record<string, string | number>): SVGElement {
 }
 
 /** The sparkline for a list row, or null when there is nothing current to draw. Decorative: the level beside it says it. */
-export function sparkline(s: SparkInput & Pick<SectionSummary, 'stale'>): SVGSVGElement | null {
+export function sparkline(s: SparkInput & Pick<SectionSummary, 'stale'>, now = Date.now()): SVGSVGElement | null {
   if (s.stale) return null;
-  const g = sparkGeometry(s);
+  const g = sparkGeometry(s, SPARK_W, SPARK_H, now);
   if (!g) return null;
   const svg = el('svg', { class: 'spark', viewBox: `0 0 ${SPARK_W} ${SPARK_H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true', focusable: 'false' }) as SVGSVGElement;
   for (const zone of ['runnable', 'low', 'high'] as const) {

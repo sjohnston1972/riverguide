@@ -13,10 +13,19 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  color: #fff;
   font: 700 0.9rem/1 var(--font-display);
-  border: 2px solid #fff;
+  border: 2px solid var(--marker-ring);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.place-marker-put span {
+  background: var(--loch);
+  color: var(--loch-ink);
+}
+
+.place-marker-take span {
+  background: var(--ink);
+  color: var(--surface);
 }
 
 .places {

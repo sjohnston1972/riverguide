@@ -20,12 +20,13 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
     h('p', null, 'Ask River Guide answers questions using the same gauges, levels and forecasts as the rest of the site. It can be wrong. Treat its answers as a starting point and check the river page and a current guidebook before you go.'),
   );
   // Feedback form, while the Worker can raise issues.
+  const fb = feedbackForm({ siteKey: () => ctx.config()?.turnstile_site_key ?? null, previousPath: ctx.previousPath });
   const feedback = h(
     'section',
     { id: 'feedback', hidden: !ctx.config()?.feedback_enabled },
     h('h2', null, 'Feedback and bugs'),
     h('p', null, 'Spotted something wrong, such as a level that doesn’t match the river, a missing section or a page that doesn’t work? Got an idea? Let us know.'),
-    feedbackForm({ siteKey: () => ctx.config()?.turnstile_site_key ?? null, previousPath: ctx.previousPath }),
+    fb.el,
   );
   // Privacy: the chat line only while chat is on.
   const chatPrivacy = h(
@@ -223,6 +224,7 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
   return {
     destroy() {
       document.removeEventListener('rg:config', onConfig);
+      fb.destroy();
     },
   };
 }

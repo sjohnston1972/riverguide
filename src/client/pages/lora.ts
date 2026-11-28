@@ -7,7 +7,7 @@ import { errorBox, skeletonLines } from '../components.ts';
 import { clear, h } from '../dom.ts';
 import type { AppCtx, Page } from '../main.ts';
 import { replaceUrl, type Route } from '../router.ts';
-import { ebbDayKey, ebbRow, ebbTimeline, FALLS_INFO_URL } from '../schedule.ts';
+import { ebbDayKey, ebbRow, ebbTimeline, FALLS_INFO_URL, ukClockTime } from '../schedule.ts';
 
 const ext = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 const LORA_SLUG = 'falls-of-lora-tidal-rapid';
@@ -19,6 +19,39 @@ const WHEN_LABEL: Record<When, string> = { all: 'Any time', week: 'Next 7 days',
 const ukKey = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(t));
 const longDay = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const monthFmt = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'Europe/London' });
+
+/** Validate YYYY-MM-DD by round-tripping through UTC so impossible dates like 2026-99-99 or 2026-02-30 are rejected. */
+export function validIsoDate(s: string | null): string | null {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  if (!Number.isFinite(dt.getTime())) return null;
+  return dt.toISOString().slice(0, 10) === s ? s : null;
+}
+
+export type LoraDayOutcome =
+  | { kind: 'ebbs'; ebbs: LoraEbb[] }
+  | { kind: 'finished'; finished: LoraEbb[] }
+  | { kind: 'before'; from: string; to: string }
+  | { kind: 'after'; from: string; to: string }
+  | { kind: 'small' };
+
+/** Classify a picked UK calendar date against the forecast window and today's finished ebbs. */
+export function classifyLoraDay(data: LoraOverview, day: string, now = Date.now()): LoraDayOutcome {
+  const from = data.from || ukKey(now);
+  const to = data.to || (data.ebbs.length ? ebbDayKey(data.ebbs[data.ebbs.length - 1]) : from);
+  if (day < from) return { kind: 'before', from, to };
+  if (day > to) return { kind: 'after', from, to };
+  const onDay = data.ebbs.filter((e) => ebbDayKey(e) === day);
+  const upcoming = onDay.filter((e) => Date.parse(e.ebb_end) > now);
+  if (upcoming.length) return { kind: 'ebbs', ebbs: upcoming };
+  const finished = [
+    ...(day === from ? (data.earlier_today ?? []) : []),
+    ...onDay.filter((e) => Date.parse(e.ebb_end) <= now),
+  ];
+  if (finished.length) return { kind: 'finished', finished };
+  return { kind: 'small' };
+}
 
 function addMonths(key: string, n: number): string {
   const [y, m] = key.split('-').map(Number);
@@ -54,15 +87,14 @@ export function mountLora(container: HTMLElement, route: Route, ctx: AppCtx): Pa
 
   function readQuery(search: string): void {
     const q = new URLSearchParams(search);
-    const d = q.get('date');
     const w = q.get('when') as When | null;
-    date = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+    date = validIsoDate(q.get('date'));
     when = !date && w && w in WHEN_LABEL ? w : 'all';
   }
 
   const filterBar = h('div', { class: 'filter-bar', role: 'group', 'aria-label': 'Filter by date' });
   const dateInput = h('input', { type: 'date', class: 'date-input', 'aria-label': 'Pick a date' });
-  dateInput.addEventListener('change', () => setFilter('all', dateInput.value || null));
+  dateInput.addEventListener('change', () => setFilter('all', validIsoDate(dateInput.value)));
 
   const body = h('div', { class: 'sched-body' }, skeletonLines(6));
   container.append(
@@ -82,9 +114,9 @@ export function mountLora(container: HTMLElement, route: Route, ctx: AppCtx): Pa
       h(
         'p',
         { class: 'source muted' },
-        'Tides are predicted by River Guide from SEPA’s Oban tide gauge, with ranges scaled to match published tide tables. Ebb timings follow ',
+        'Oban high and low water are predicted by River Guide from SEPA’s Oban tide gauge (usually within 10 minutes, and within 30 minutes nine times in ten), with ranges scaled to match published tide tables. Ebb timings at Connel follow ',
         ext(FALLS_INFO_URL, 'fallsoflora.info'),
-        ': the ebb starts about 2 h 10 min after high water at Oban, the main wave forms about two hours later, and the flow reverses about 2 h 50 min after low water. Low pressure or strong south-westerly winds can raise the tide by up to half a metre and spoil the wave. Predicted times are usually within 10 minutes, and within 30 minutes nine times in ten. Not for navigation.',
+        ': the ebb starts about 2 h 10 min after high water at Oban, the main wave forms about two hours later, and the flow reverses about 2 h 50 min after low water. Low pressure or strong south-westerly winds can raise the tide by up to half a metre and spoil the wave. Not for navigation.',
       ),
     ),
   );
@@ -128,24 +160,26 @@ export function mountLora(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   function render(): void {
     if (!data) return;
     clear(body);
-    const today = ukKey(Date.now());
-    const last = data.ebbs.length ? ebbDayKey(data.ebbs[data.ebbs.length - 1]) : today;
+    const now = Date.now();
+    const today = data.from || ukKey(now);
+    const last = data.to || (data.ebbs.length ? ebbDayKey(data.ebbs[data.ebbs.length - 1]) : today);
     renderFilter(today, last);
 
     if (date) {
-      body.append(dayView(data.ebbs, date));
+      body.append(dayView(data, date, now));
       return;
     }
 
-    const daylight = data.ebbs.filter((e) => e.daylight);
+    const upcoming = data.ebbs.filter((e) => Date.parse(e.ebb_end) > now);
+    const daylight = upcoming.filter((e) => e.daylight);
     const next = when === 'all' ? (daylight[0] ?? null) : null;
     if (when === 'all') {
       if (next) body.append(nextCard(next, 'Next daylight ebb'));
       else body.append(h('p', { class: 'notice' }, 'No working daylight ebbs in the next two months.'));
     }
 
-    const pool = (showDark ? data.ebbs : daylight).filter((e) => e !== next && inRange(when, ebbDayKey(e), today));
-    const darkInRange = data.ebbs.filter((e) => !e.daylight && inRange(when, ebbDayKey(e), today)).length;
+    const pool = (showDark ? upcoming : daylight).filter((e) => e !== next && inRange(when, ebbDayKey(e), today));
+    const darkInRange = upcoming.filter((e) => !e.daylight && inRange(when, ebbDayKey(e), today)).length;
     const toggle = h('button', { type: 'button', class: 'chip', 'aria-pressed': String(showDark) }, showDark ? 'Hide after-dark ebbs' : `Show after-dark ebbs (${darkInRange})`);
     toggle.addEventListener('click', () => {
       showDark = !showDark;
@@ -165,26 +199,42 @@ export function mountLora(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     );
   }
 
-  /** One day: each working ebb with its full timeline, or the nearest ones either side. */
-  function dayView(ebbs: LoraEbb[], day: string): HTMLElement {
+  /** One day: each working ebb with its full timeline, or why none are left and the nearest ones. */
+  function dayView(overview: LoraOverview, day: string, now: number): HTMLElement {
     const label = longDay.format(new Date(`${day}T12:00:00Z`));
-    const onDay = ebbs.filter((e) => ebbDayKey(e) === day);
-    if (onDay.length) {
+    const outcome = classifyLoraDay(overview, day, now);
+    if (outcome.kind === 'ebbs') {
       return h(
         'div',
         { class: 'sched-body' },
-        onDay.map((e) => nextCard(e, `${label}${e.daylight ? '' : ', after dark'}`)),
+        outcome.ebbs.map((e) => nextCard(e, `${label}${e.daylight ? '' : ', after dark'}`)),
       );
     }
-    const before = [...ebbs].reverse().find((e) => e.daylight && ebbDayKey(e) < day);
-    const after = ebbs.find((e) => e.daylight && ebbDayKey(e) > day);
+    const upcoming = overview.ebbs.filter((e) => Date.parse(e.ebb_end) > now);
+    const before = [...upcoming].reverse().find((e) => e.daylight && ebbDayKey(e) < day);
+    const after = upcoming.find((e) => e.daylight && ebbDayKey(e) > day);
+    let msg: string;
+    if (outcome.kind === 'before') {
+      msg = `That date is outside the forecast. Predictions run from today to ${longDay.format(new Date(`${outcome.to}T12:00:00Z`))}.`;
+    } else if (outcome.kind === 'after') {
+      msg = `That date is outside the forecast. Predictions run two months ahead, to ${longDay.format(new Date(`${outcome.to}T12:00:00Z`))}.`;
+    } else if (outcome.kind === 'finished') {
+      const ended = ukClockTime(outcome.finished[outcome.finished.length - 1].ebb_end);
+      msg =
+        outcome.finished.length > 1
+          ? `Today’s working ebbs have already finished (the last ended at ${ended}).`
+          : `Today’s working ebb has already finished (ended at ${ended}).`;
+    } else {
+      msg = 'The tide isn’t big enough for the Falls to work on this day.';
+    }
+    const nearest = [before, after].filter((e): e is LoraEbb => !!e);
     return h(
       'section',
       { class: 'sched-card' },
       h('div', { class: 'sched-card-head' }, h('h2', null, label)),
-      h('p', null, 'The tide isn’t big enough for the Falls to work on this day.'),
-      before || after ? h('p', { class: 'sched-label' }, 'Nearest daylight ebbs') : null,
-      before || after ? h('ul', { class: 'sched-list' }, [before, after].filter((e): e is LoraEbb => !!e).map((e) => ebbRow(e))) : null,
+      h('p', null, msg),
+      nearest.length ? h('p', { class: 'sched-label' }, before ? 'Nearest daylight ebbs' : 'Next daylight ebb') : null,
+      nearest.length ? h('ul', { class: 'sched-list' }, nearest.map((e) => ebbRow(e, now))) : null,
     );
   }
 
