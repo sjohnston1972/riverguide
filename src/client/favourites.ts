@@ -52,21 +52,21 @@ window.addEventListener('storage', (e) => {
 /** A star toggle for one river. `name` can be updated later with setFavouriteName. */
 export function favButton(slug: string, name: string, cls = ''): HTMLButtonElement {
   const b = h('button', { type: 'button', class: `fav-btn ${cls}`.trim(), 'data-name': name }, icon(ICONS.star));
-  const sync = () => {
-    const on = isFavourite(slug);
-    const n = b.dataset.name || 'this river';
-    b.setAttribute('aria-pressed', String(on));
-    b.setAttribute('aria-label', on ? `Remove ${n} from favourites` : `Add ${n} to favourites`);
-    b.title = on ? 'Remove from favourites' : 'Add to favourites';
-  };
   b.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
     toggleFavourite(slug);
-    sync();
+    syncFavouriteButton(b, slug);
   });
-  sync();
+  syncFavouriteButton(b, slug);
   return b;
+}
+
+export function syncFavouriteButton(b: HTMLButtonElement, slug: string): void {
+  const on = isFavourite(slug);
+  b.setAttribute('aria-pressed', String(on));
+  setFavouriteName(b, b.dataset.name || 'this river');
+  b.title = on ? 'Remove from favourites' : 'Add to favourites';
 }
 
 export function setFavouriteName(b: HTMLButtonElement, name: string): void {

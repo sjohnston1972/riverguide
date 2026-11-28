@@ -2,15 +2,10 @@ import './styles.css';
 import type { PublicConfig } from '../shared/types.ts';
 import { api } from './api.ts';
 import { startBackGuard } from './backguard.ts';
+import { errorBox } from './components.ts';
 import { requireTerms } from './disclaimer.ts';
 import { clear, h, icon } from './dom.ts';
 import { ICONS } from './icons.ts';
-import { mountAbout } from './pages/about.ts';
-import { mountList } from './pages/list.ts';
-import { mountLora } from './pages/lora.ts';
-import { mountNotFound } from './pages/notfound.ts';
-import { mountReleases } from './pages/releases.ts';
-import { mountRiver } from './pages/river.ts';
 import { type Route, savedScroll, startRouter } from './router.ts';
 import { initTheme, themeToggle } from './theme.ts';
 
@@ -114,8 +109,9 @@ const ctx: AppCtx = {
 
 api
   .config()
-  .then((c) => {
+  .then(async (c) => {
     config = c;
+    if (c.chat_enabled) await import('./styles/chat.css');
     chatButton.hidden = !c.chat_enabled;
     document.dispatchEvent(new CustomEvent('rg:config'));
   })
@@ -149,7 +145,39 @@ function restoreScroll(y: number): void {
   step();
 }
 
-function render(route: Route, nav: { pop: boolean }): void {
+async function loadPage(route: Route): Promise<() => Page> {
+  switch (route.name) {
+    case 'list':
+    case 'map': {
+      const { mountList } = await import('./pages/list.ts');
+      return () => mountList(main, route, ctx);
+    }
+    case 'river': {
+      const { mountRiver } = await import('./pages/river.ts');
+      return () => mountRiver(main, route.slug, ctx);
+    }
+    case 'releases': {
+      const { mountReleases } = await import('./pages/releases.ts');
+      return () => mountReleases(main, route, ctx);
+    }
+    case 'lora': {
+      const { mountLora } = await import('./pages/lora.ts');
+      return () => mountLora(main, route, ctx);
+    }
+    case 'about': {
+      const { mountAbout } = await import('./pages/about.ts');
+      return () => mountAbout(main, ctx);
+    }
+    default: {
+      const { mountNotFound } = await import('./pages/notfound.ts');
+      return () => mountNotFound(main, ctx);
+    }
+  }
+}
+
+let navigation = 0;
+async function render(route: Route, nav: { pop: boolean }): Promise<void> {
+  const mine = ++navigation;
   const path = location.pathname + location.search;
   if (path !== currentPath) [previousPath, currentPath] = [currentPath, path];
   for (const [name, a] of Object.entries(navLinks)) {
@@ -176,30 +204,19 @@ function render(route: Route, nav: { pop: boolean }): void {
   }
 
   page?.destroy?.();
+  page = null;
+  cancelRestore?.();
   clear(main);
   pageName = route.name;
-  switch (route.name) {
-    case 'list':
-    case 'map':
-      page = mountList(main, route, ctx);
-      break;
-    case 'river':
-      page = mountRiver(main, route.slug, ctx);
-      break;
-    case 'releases':
-      page = mountReleases(main, route, ctx);
-      break;
-    case 'lora':
-      page = mountLora(main, route, ctx);
-      break;
-    case 'about':
-      page = mountAbout(main, ctx);
-      break;
-    default:
-      page = mountNotFound(main, ctx);
-  }
-  cancelRestore?.();
   const y = nav.pop ? savedScroll() : null;
+  try {
+    const mount = await loadPage(route);
+    if (mine !== navigation) return;
+    page = mount();
+  } catch {
+    if (mine !== navigation) return;
+    main.replaceChildren(errorBox("Couldn't open this page.", () => location.reload()));
+  }
   if (y != null) restoreScroll(y);
   else window.scrollTo(0, 0);
   // Move focus for screen readers without scrolling.

@@ -1,6 +1,7 @@
 // Home page: rivers list with filters, and the same filters on a map (/map).
 
 import type { SectionSummary } from '../../shared/types.ts';
+import { ukToday } from '../../shared/status.ts';
 import { api, sectionsOffline } from '../api.ts';
 import { errorBox, estimateMark, levelWithTrend, skeletonLines, statusPill, tomorrowTag, unknownReason } from '../components.ts';
 import { clear, h, icon } from '../dom.ts';
@@ -16,7 +17,7 @@ import {
   type SortKey,
   type StatusFilter,
 } from '../filters.ts';
-import { FAVOURITES_EVENT, favButton, favourites } from '../favourites.ts';
+import { FAVOURITES_EVENT, favButton, favourites, setFavouriteName, syncFavouriteButton } from '../favourites.ts';
 import { summaryNow } from '../freshness.ts';
 import { ICONS } from '../icons.ts';
 import { clockDate, gradeLabel, STEP_LABEL } from '../labels.ts';
@@ -42,13 +43,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   let refreshFailed = false;
   /** When the levels last arrived, for reloading as soon as the app is looked at again. */
   let loadedAt = 0;
-  /** Row elements by section, reused while filtering; new data (new objects) or a favourites change rebuilds them. */
-  let rows = new WeakMap<SectionSummary, HTMLLIElement>();
-  const rowFor = (s: SectionSummary) => {
-    let li = rows.get(s);
-    if (!li) rows.set(s, (li = row(s)));
-    return li;
-  };
+  const rows = new Map<string, ReturnType<typeof row>>();
   let map: SectionsMap | null = null;
   let mapLoading: Promise<void> | null = null;
   let destroyed = false;
@@ -191,6 +186,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   WIDE.addEventListener('change', placeViewNav);
 
   const listBody = h('div', { class: 'list-body' });
+  const list = h('ul', { class: 'river-list' });
   const mapBody = h('div', { class: 'map-body', hidden: true });
   const mapEl = h('div', { class: 'map-canvas', role: 'region', 'aria-label': 'Map of river sections' });
   mapBody.append(mapEl);
@@ -245,7 +241,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     renderResults();
   }
 
-  function renderResults(): void {
+  function renderResults(quiet = false): void {
     listBody.hidden = view !== 'list';
     mapBody.hidden = view !== 'map';
     ctx.setTitle(view === 'map' ? 'Map' : null);
@@ -273,11 +269,11 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     resultCount.textContent = shown.length === sections.length ? `${shown.length} sections` : `Showing ${shown.length} of ${sections.length} sections`;
 
     if (view === 'list') renderList(shown);
-    else void renderMap(shown);
+    else void renderMap(shown, quiet);
   }
 
   function renderList(shown: SectionSummary[]): void {
-    clear(listBody);
+    if (!shown.length) clear(listBody);
     if (!shown.length && filters.fav && !favourites().size) {
       listBody.append(
         h(
@@ -308,10 +304,28 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
       );
       return;
     }
-    listBody.append(h('ul', { class: 'river-list' }, shown.map(rowFor)));
+    if (list.parentElement !== listBody) listBody.replaceChildren(list);
+    const focus = document.activeElement;
+    const visible = new Set(shown.map((s) => s.slug));
+    for (const [slug, item] of rows) {
+      if (!visible.has(slug)) item.li.remove();
+    }
+    let next = list.firstElementChild;
+    const today = ukToday();
+    for (const s of shown) {
+      let item = rows.get(s.slug);
+      if (!item) rows.set(s.slug, (item = row(s.slug)));
+      item.update(s, today);
+      if (item.li !== next) list.insertBefore(item.li, next);
+      next = item.li.nextElementSibling;
+    }
+    // Moving a row to its new sort position can blur its link or star.
+    if (focus instanceof HTMLElement && list.contains(focus) && document.activeElement !== focus) {
+      focus.focus({ preventScroll: true });
+    }
   }
 
-  async function renderMap(shown: SectionSummary[]): Promise<void> {
+  async function renderMap(shown: SectionSummary[], quiet = false): Promise<void> {
     if (!map) {
       if (!mapLoading) {
         mapEl.replaceChildren(h('p', { class: 'muted map-loading' }, 'Loading map'));
@@ -334,8 +348,8 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
       loaded.setSections(applyFilters(sections ?? [], filters, favourites()).shown);
       return;
     }
-    map.show();
-    map.setSections(shown);
+    if (!quiet) map.show();
+    map.setSections(shown, quiet);
   }
 
   async function load(force = false, quiet = false): Promise<void> {
@@ -349,6 +363,13 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
       if (destroyed) return;
       // A saved copy (no signal) can be hours old: what was current when it was saved may not be now.
       sections = data.map((s) => summaryNow(s));
+      const slugs = new Set(sections.map((s) => s.slug));
+      for (const [slug, item] of rows) {
+        if (!slugs.has(slug)) {
+          item.li.remove();
+          rows.delete(slug);
+        }
+      }
       loadedAt = Date.now();
       refreshFailed = false;
     } catch (e) {
@@ -360,7 +381,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
         sections = sections.map((s) => summaryNow(s));
       }
     }
-    renderResults();
+    renderResults(quiet);
   }
 
   syncControls();
@@ -379,7 +400,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
   // Starring in the list (or another tab) changes what the favourites filter shows,
   // and starring the first or unstarring the last flips the personal default.
   const onFavourites = () => {
-    rows = new WeakMap(); // stars on reused rows would be out of date
+    for (const [slug, item] of rows) syncFavouriteButton(item.star, slug);
     replaceUrl(`${view === 'map' ? '/map' : '/'}${filtersToQuery(filters, favDefault())}`);
     syncControls();
     if (filters.fav) renderResults();
@@ -415,40 +436,67 @@ function withSparkline(lvl: HTMLSpanElement, s: SectionSummary): HTMLSpanElement
   return lvl;
 }
 
-function row(s: SectionSummary): HTMLLIElement {
-  return h(
-    'li',
-    { class: 'river-item' },
-    h(
-      'a',
-      { class: `river-row st-${s.status}`, href: `/river/${encodeURIComponent(s.slug)}` },
-      h(
-        'span',
-        { class: 'row-main' },
-        h('span', { class: 'row-name' }, s.name),
-        // The river's name only when the section's name doesn't already start with it. Region before
-        // grade: a long grade is what gets cut short on a phone.
-        h(
-          'span',
-          { class: 'row-meta' },
-          s.river && !s.name.toLowerCase().startsWith(s.river.toLowerCase()) ? h('span', null, s.river) : null,
-          h('span', { class: 'row-region' }, s.region),
-          h('span', null, gradeLabel(s.grade_text)),
-        ),
-      ),
-      h(
-        'span',
-        { class: 'row-side' },
-        h('span', { class: 'row-status' }, statusPill(s.status),
-          s.step ? h('span', { class: `step-tag s-${s.step}` }, STEP_LABEL[s.step]) : (estimateMark(s.status_basis, s.status_confidence) ?? unknownReason(s)),
-          s.release_today ? h('span', { class: 'release-tag' }, s.slug === 'falls-of-lora-tidal-rapid' ? 'Ebb today' : 'Release today') : null,
-        ),
-        // Its own line; on phones the line is kept even when empty, so rows line up.
-        h('span', { class: 'row-tomorrow' }, tomorrowTag(s)),
-        s.level != null ? withSparkline(levelWithTrend(s.level, s.trend, s.stale), s) : h('span', { class: 'lvl lvl-none' }, s.station_no ? 'No reading' : 'No gauge'),
-      ),
-    ),
-    favButton(s.slug, s.name, 'fav-row'),
-  );
+function row(slug: string) {
+  const name = h('span', { class: 'row-name' });
+  const meta = h('span', { class: 'row-meta' });
+  const status = h('span', { class: 'row-status' });
+  // Its own line; on phones the line is kept even when empty, so rows line up.
+  const tomorrow = h('span', { class: 'row-tomorrow' });
+  const side = h('span', { class: 'row-side' }, status, tomorrow);
+  const link = h('a', { class: 'river-row', href: `/river/${encodeURIComponent(slug)}` },
+    h('span', { class: 'row-main' }, name, meta), side);
+  const star = favButton(slug, '', 'fav-row');
+  const li = h('li', { class: 'river-item' }, link, star);
+  let previous: SectionSummary | undefined;
+  let previousDay: string | undefined;
+  let statusKey: string | undefined;
+  let tomorrowKey: string | undefined;
+  let levelKey: string | undefined;
+  let level: HTMLSpanElement | undefined;
+
+  function update(s: SectionSummary, today: string): void {
+    if (s === previous && today === previousDay) return;
+    if (s.name !== previous?.name) {
+      name.textContent = s.name;
+      setFavouriteName(star, s.name);
+    }
+    if (s.status !== previous?.status) link.className = `river-row st-${s.status}`;
+    if (s.name !== previous?.name || s.river !== previous?.river || s.region !== previous?.region || s.grade_text !== previous?.grade_text) {
+      // The river's name only when the section's name doesn't already start with it. Region before
+      // grade: a long grade is what gets cut short on a phone.
+      meta.replaceChildren(...[
+        s.river && !s.name.toLowerCase().startsWith(s.river.toLowerCase()) ? h('span', null, s.river) : null,
+        h('span', { class: 'row-region' }, s.region),
+        h('span', null, gradeLabel(s.grade_text)),
+      ].filter((el) => el !== null));
+    }
+    const nextStatus = JSON.stringify([s.status, s.step, s.status_basis, s.status_confidence, s.stale, s.level == null, s.release_today]);
+    if (nextStatus !== statusKey) {
+      statusKey = nextStatus;
+      status.replaceChildren(...[
+        statusPill(s.status),
+        s.step ? h('span', { class: `step-tag s-${s.step}` }, STEP_LABEL[s.step]) : (estimateMark(s.status_basis, s.status_confidence) ?? unknownReason(s)),
+        s.release_today ? h('span', { class: 'release-tag' }, s.slug === 'falls-of-lora-tidal-rapid' ? 'Ebb today' : 'Release today') : null,
+      ].filter((el) => el !== null));
+    }
+    const nextTomorrow = JSON.stringify([s.outlook, s.status, s.status_tomorrow, s.step, s.step_tomorrow, s.tomorrow_date, today]);
+    if (nextTomorrow !== tomorrowKey) {
+      tomorrowKey = nextTomorrow;
+      const tag = tomorrowTag(s);
+      tomorrow.replaceChildren(...(tag ? [tag] : []));
+    }
+    const nextLevel = JSON.stringify([s.level, s.trend, s.stale, s.station_no, s.level_at, s.recent, s.min_level, s.max_level, s.tomorrow, s.tomorrow_date ?? today]);
+    if (nextLevel !== levelKey) {
+      levelKey = nextLevel;
+      const el = s.level != null ? withSparkline(levelWithTrend(s.level, s.trend, s.stale), s) : h('span', { class: 'lvl lvl-none' }, s.station_no ? 'No reading' : 'No gauge');
+      if (level) level.replaceWith(el);
+      else side.append(el);
+      level = el;
+    }
+    previous = s;
+    previousDay = today;
+  }
+
+  return { li, star, update };
 }
 

@@ -20,6 +20,7 @@ vi.mock('../src/client/mapview.ts', () => ({
 
 import type { AppCtx, Page } from '../src/client/main.ts';
 import { mountList } from '../src/client/pages/list.ts';
+import { L } from '../src/client/maplib.ts';
 
 const now = Date.parse('2026-11-28T12:00:00Z');
 const MIN = 60_000;
@@ -50,6 +51,7 @@ beforeEach(() => {
   m.sections.mockReset();
   m.createSectionsMap.mockReset();
   localStorage.clear();
+  window.dispatchEvent(new StorageEvent('storage', { key: 'rg:favourites' }));
   host = document.createElement('div');
   document.body.append(host);
 });
@@ -109,6 +111,64 @@ describe('river list', () => {
     m.sections.mockRejectedValue(new Error('offline'));
     await vi.advanceTimersByTimeAsync(15 * MIN);
     expect(host.querySelector('.river-row .pill')?.textContent).toBe('Unknown');
+  });
+
+  it('keeps the focused link when a quiet refresh changes the sort order', async () => {
+    await mount([summary(), summary({ slug: 'other', name: 'A River', status: 'low' })]);
+    const link = host.querySelector<HTMLAnchorElement>('.river-row')!;
+    link.focus();
+    m.sections.mockResolvedValue([
+      summary({ level: 1.6, status: 'high' }),
+      summary({ slug: 'other', name: 'A River', status: 'runnable' }),
+    ]);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(host.querySelectorAll('.river-row')[1]).toBe(link);
+    expect(link.querySelector('.pill')?.textContent).toBe('High');
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('updates stars across tabs without replacing the focused star or its sparkline', async () => {
+    const data = summary({ recent: { start: ago(72 * MIN), levels: [0.7] } });
+    await mount([data]);
+    const spark = host.querySelector('.spark');
+    expect(spark).not.toBeNull();
+    const star = host.querySelector<HTMLButtonElement>('.fav-row')!;
+    star.focus();
+    star.click();
+    expect(star.getAttribute('aria-pressed')).toBe('true');
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(host.querySelector('.spark')).toBe(spark);
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'rg:favourites' }));
+    expect(star.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(star);
+  });
+
+  it('updates the open map popup and marker without refitting after a quiet refresh', async () => {
+    const { createSectionsMap } = await vi.importActual<typeof import('../src/client/mapview.ts')>('../src/client/mapview.ts');
+    const fit = vi.spyOn(L.Map.prototype, 'fitBounds');
+    const add = vi.spyOn(L.Marker.prototype, 'addTo');
+    const map = createSectionsMap(host);
+    try {
+      const section = summary({ lat: 56, lon: -4 });
+      map.setSections([section]);
+      await vi.advanceTimersByTimeAsync(0);
+      const marker = add.mock.contexts[0] as L.Marker;
+      marker.openPopup();
+      const pin = marker.getElement();
+      fit.mockClear();
+      map.setSections([{ ...section, status: 'high', level: 1.6 }, summary({ slug: 'other', lat: 57, lon: -4 })], true);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(fit).not.toHaveBeenCalled();
+      expect(marker.getElement()).toBe(pin);
+      expect(pin?.classList.contains('pin-high')).toBe(true);
+      expect(marker.isPopupOpen()).toBe(true);
+      expect(host.querySelector('.popup-status .pill')?.textContent).toBe('High');
+    } finally {
+      map.destroy();
+      add.mockRestore();
+      fit.mockRestore();
+    }
   });
 
   it('retries loading the map after a failure when switching Map -> List -> Map (#108)', async () => {

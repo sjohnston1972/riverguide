@@ -441,7 +441,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       graphArea,
     );
     // Entering or leaving the one-screen layout changes how the graph is sized.
-    const onLayout = () => void draw();
+    const onLayout = () => graph?.setFill(ONE_SCREEN.matches || PHONE.matches);
     ONE_SCREEN.addEventListener('change', onLayout);
     my.add(() => ONE_SCREEN.removeEventListener('change', onLayout));
     // Drawn again for new data: stay on the gauge and period that were chosen.
