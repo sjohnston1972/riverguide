@@ -5,7 +5,7 @@ import { parseJson } from '../shared/json.ts';
 import { type StoredRecent, toRecentLevels } from '../shared/recent.ts';
 import { type DurationCurve, pctForLevel } from '../shared/duration.ts';
 import { gaugeTrend, isStale, linkRank, linkStatus, paddlerStep, runnableMax, typicalStatus, ukToday } from '../shared/status.ts';
-import { damSchedule, releasingToday, sectionEbbs } from './schedules.ts';
+import { damSchedule, releasingToday, sectionEbbs, sectionReleasingToday } from './schedules.ts';
 import type {
   BandBasis,
   Confidence,
@@ -231,23 +231,19 @@ function summarise(
   };
 }
 
-async function allGauges(db: D1Database): Promise<Map<string, Gauge>> {
-  const { results } = await db.prepare(`SELECT ${GAUGE_COLUMNS} FROM gauges`).all<GaugeRow>();
-  const now = Date.now();
-  return new Map(results.map((r) => [r.station_no, toGauge(r, now)]));
-}
-
 export async function listSections(db: D1Database): Promise<SectionSummary[]> {
-  const [sections, links, gauges, bands, releasing, recentRows] = await Promise.all([
+  const [sections, links, gaugeRows, bands, releasing] = await Promise.all([
     db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM sections ORDER BY name`).all<SectionRow>(),
     db.prepare('SELECT * FROM section_gauges ORDER BY rowid').all<LinkRow>(),
-    allGauges(db),
+    db.prepare(`SELECT ${GAUGE_COLUMNS}, recent FROM gauges`).all<GaugeRow & { recent: string | null }>(),
     communityBands(db),
     releasingToday(db),
-    db.prepare('SELECT station_no, recent FROM gauges WHERE recent IS NOT NULL').all<{ station_no: string; recent: string }>(),
   ]);
+  const now = Date.now();
+  const gauges = new Map<string, Gauge>();
   const recent = new Map<string, StoredRecent>();
-  for (const r of recentRows.results) {
+  for (const r of gaugeRows.results) {
+    gauges.set(r.station_no, toGauge(r, now));
     const v = parseJson<StoredRecent>(r.recent);
     if (v) recent.set(r.station_no, v);
   }
@@ -273,14 +269,26 @@ export async function getSection(db: D1Database, slug: string): Promise<DetailWi
   const row = await db.prepare('SELECT * FROM sections WHERE slug = ?').bind(slug).first<SectionRow>();
   if (!row) return null;
   const today = ukToday();
-  const [links, gauges, bands, releases, dams, releasing] = await Promise.all([
+  const point = row.lat != null && row.lon != null ? { lat: row.lat, lon: row.lon } : null;
+  // Use a conservative box first, then measure the exact distance.
+  const latRadius = 0.181;
+  const lonRadius = point ? latRadius / Math.cos((Math.abs(point.lat) + latRadius) * Math.PI / 180) : 0;
+  const linkedStations = 'SELECT station_no FROM section_gauges WHERE slug = ?';
+  const candidates = point
+    ? db.prepare(`SELECT ${GAUGE_COLUMNS} FROM gauges WHERE station_no IN (
+        ${linkedStations} UNION SELECT station_no FROM gauges WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+      )`).bind(slug, point.lat - latRadius, point.lat + latRadius, point.lon - lonRadius, point.lon + lonRadius)
+    : db.prepare(`SELECT ${GAUGE_COLUMNS} FROM gauges WHERE station_no IN (${linkedStations})`).bind(slug);
+  const [links, gaugeRows, bands, releases, dams] = await Promise.all([
     db.prepare('SELECT * FROM section_gauges WHERE slug = ? ORDER BY rowid').bind(slug).all<LinkRow>(),
-    allGauges(db),
+    candidates.all<GaugeRow>(),
     communityBands(db, slug),
     db.prepare('SELECT day FROM releases WHERE slug = ? AND day >= ? ORDER BY day LIMIT 12').bind(slug, today).all<{ day: string }>(),
     damSchedule(db, slug),
-    releasingToday(db),
   ]);
+  const now = Date.now();
+  const gauges = new Map(gaugeRows.results.map((g) => [g.station_no, toGauge(g, now)]));
+  const releasing = await sectionReleasingToday(db, slug, today, dams, releases.results[0]?.day === today);
   const ebbs = sectionEbbs(slug);
   // SEPA's schedule and the tide predictions replace Where's the Water's dates and note.
   const scheduled = !!dams || !!ebbs;
@@ -291,7 +299,6 @@ export async function getSection(db: D1Database, slug: string): Promise<DetailWi
     })
     .sort((a, b) => linkRank(a) - linkRank(b));
   const linkedNos = new Set(linked.map((l) => l.station_no));
-  const point = row.lat != null && row.lon != null ? { lat: row.lat, lon: row.lon } : null;
   const nearby = point
     ? [...gauges.values()]
         .filter((g) => !linkedNos.has(g.station_no))
@@ -303,7 +310,7 @@ export async function getSection(db: D1Database, slug: string): Promise<DetailWi
     : [];
 
   const detail: SectionDetail = {
-    ...summarise(row, linked, releasing.has(slug)),
+    ...summarise(row, linked, releasing),
     length_text: row.length_text,
     time_text: row.time_text,
     character: row.character,

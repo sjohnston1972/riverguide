@@ -159,13 +159,43 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
 
   const byTs = new Map(rows.map((r) => [r.ts_id, r.station_no]));
   const byRfTs = new Map(rows.filter((r) => r.rf_ts_id).map((r) => [r.rf_ts_id!, r.station_no]));
-  const rainDue = rows.filter((r) => r.forecast_model && rainIsDue(r.rain, now));
+  const rainCells = new Map<string, { station_no: string; lat: number; lon: number; stations: string[]; stored: StoredRain | null }>();
+  for (const row of rows) {
+    if (!row.forecast_model) continue;
+    const lat = Math.round(row.lat * 100) / 100;
+    const lon = Math.round(row.lon * 100) / 100;
+    const cell = `${lat},${lon}`;
+    const group = rainCells.get(cell) ?? { station_no: cell, lat, lon, stations: [], stored: null };
+    if (rainIsDue(row.rain, now)) group.stations.push(row.station_no);
+    else {
+      const stored = parse<StoredRain>(row.rain);
+      if (stored && (!group.stored || stored.at > group.stored.at)) group.stored = stored;
+    }
+    rainCells.set(cell, group);
+  }
+  const rainDue = [...rainCells.values()].filter((cell) => cell.stations.length);
+  const rainFetch = rainDue.filter((cell) => !cell.stored);
   const dayAgoAt = now.getTime() - 24 * 3_600_000;
   const dayFrom = new Date(dayAgoAt - 30 * 60_000).toISOString();
   const dayTo = new Date(dayAgoAt).toISOString();
-  // The level a day ago only moves the outlook a little, and dayChange accepts 22-26 h: refetch it
-  // about hourly per gauge rather than every poll, to spare SEPA credits.
-  const dayAgoDue = rows.filter((r) => !r.level_day_ago_at || dayAgoAt - Date.parse(r.level_day_ago_at) > DAY_AGO_REFRESH_MS).map((r) => r.ts_id);
+  const dayAgo = new Map<string, { level: number; at: string }>();
+  const dayAgoDue: string[] = [];
+  const trendModels = new Set<string>();
+  const fromRecent = (station: string, recent: StoredRecent | null) => {
+    const hour = Math.floor(dayAgoAt / 3_600_000);
+    const point = recent?.find(([h]) => h === hour);
+    if (point) dayAgo.set(station, { level: point[1], at: new Date(hour * 3_600_000).toISOString() });
+    return Boolean(point);
+  };
+  for (const row of rows) {
+    const model = parse<ForecastModel>(row.forecast_model);
+    if (!model?.usable || !model.deltas?.length) continue;
+    // The daily learning check also needs this input for demoted models.
+    trendModels.add(row.station_no);
+    // The normal 48-hour bootstrap can supply this reading for a new gauge.
+    if (row.recent == null || fromRecent(row.station_no, parse<StoredRecent>(row.recent))) continue;
+    if (!row.level_day_ago_at || dayAgoAt - Date.parse(row.level_day_ago_at) > DAY_AGO_REFRESH_MS) dayAgoDue.push(row.ts_id);
+  }
 
   const recentDue = rows.filter((r) => r.recent == null).map((r) => r.ts_id);
 
@@ -174,17 +204,19 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
     inBatches('SEPA levels', [...byTs.keys()], BATCH, (ids) => fetchSeriesValues(ids, 'PT2H')),
     inBatches('SEPA level a day ago', dayAgoDue, BATCH, (ids) => fetchSeriesWindow(ids, dayFrom, dayTo)),
     inBatches('SEPA rising/falling', [...byRfTs.keys()], BATCH, (ids) => fetchSeriesValues(ids, 'PT1H')),
-    rainDue.length ? inBatches('Open-Meteo rain', rainDue, RAIN_BATCH, (gauges) => fetchRain(gauges, now)) : Promise.resolve(null),
+    rainFetch.length ? inBatches('Open-Meteo rain', rainFetch, RAIN_BATCH, (cells) => fetchRain(cells, now)) : Promise.resolve(null),
     inBatches('SEPA last two days', recentDue, BATCH, (ids) => fetchSeriesValues(ids, 'P2D')),
   ]);
 
-  const fetched: PollFetched = { levels: new Map(), dayAgo: new Map(), flags: new Map(), rain: new Map(), readings: new Map() };
+  const fetched: PollFetched = { levels: new Map(), dayAgo, flags: new Map(), rain: new Map(), readings: new Map() };
   const addReadings = (station: string, points: Array<[string, number]>) =>
     fetched.readings.set(station, [...(fetched.readings.get(station) ?? []), ...points]);
   // A gauge fetched for its last two days is recorded even when SEPA had nothing, so it isn't fetched again.
   for (const s of lastDaysRes.results) {
     const station = byTs.get(s.ts_id);
-    if (station) addReadings(station, s.points);
+    if (!station) continue;
+    addReadings(station, s.points);
+    if (trendModels.has(station)) fromRecent(station, mergeRecent(null, s.points));
   }
   let empty = 0;
   for (const s of levelRes.results) {
@@ -205,7 +237,12 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
     const station = byRfTs.get(s.ts_id);
     if (last && station) fetched.flags.set(station, { flag: Math.sign(last[1]), at: last[0] });
   }
-  for (const [station, rain] of rainRes?.results ?? []) fetched.rain.set(station, rain);
+  for (const cell of rainDue) {
+    if (cell.stored) for (const station of cell.stations) fetched.rain.set(station, cell.stored);
+  }
+  for (const [cell, rain] of rainRes?.results ?? []) {
+    for (const station of rainCells.get(cell)!.stations) fetched.rain.set(station, rain);
+  }
 
   const stmts: D1PreparedStatement[] = [];
   for (const row of rows) {
@@ -227,15 +264,16 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
     empty,
     written: stmts.length,
     failedBatches: levelRes.failed + dayRes.failed + flagRes.failed + (rainRes?.failed ?? 0) + lastDaysRes.failed,
-    rain: rainRes ? [...fetched.rain.values()].filter(Boolean).length : null,
+    rain: rainDue.length ? [...fetched.rain.values()].filter(Boolean).length : null,
   };
 }
 
 export async function refreshRisingFallingIds(db: D1Database): Promise<number> {
   const ids = await fetchRisingFallingIds();
-  const stmts = [...ids].map(([station, ts]) => db.prepare('UPDATE gauges SET rf_ts_id = ? WHERE station_no = ?').bind(ts, station));
-  if (stmts.length) await db.batch(stmts);
-  return stmts.length;
+  const stmts = [...ids].map(([station, ts]) =>
+    db.prepare('UPDATE gauges SET rf_ts_id = ? WHERE station_no = ? AND rf_ts_id IS NOT ?').bind(ts, station, ts));
+  const results = stmts.length ? await db.batch(stmts) : [];
+  return results.reduce((sum, r) => sum + (r.meta.changes ?? 0), 0);
 }
 
 export async function refreshGaugeMetadata(db: D1Database): Promise<number> {
@@ -248,31 +286,64 @@ export async function refreshGaugeMetadata(db: D1Database): Promise<number> {
          ON CONFLICT(station_no) DO UPDATE SET name = excluded.name, river = excluded.river,
            catchment = excluded.catchment, lat = excluded.lat, lon = excluded.lon, ts_id = excluded.ts_id,
            typical_low = COALESCE(excluded.typical_low, gauges.typical_low),
-           typical_high = COALESCE(excluded.typical_high, gauges.typical_high)`,
+           typical_high = COALESCE(excluded.typical_high, gauges.typical_high)
+         WHERE gauges.name IS NOT excluded.name OR gauges.river IS NOT excluded.river
+           OR gauges.catchment IS NOT excluded.catchment OR gauges.lat IS NOT excluded.lat OR gauges.lon IS NOT excluded.lon
+           OR gauges.ts_id IS NOT excluded.ts_id
+           OR gauges.typical_low IS NOT COALESCE(excluded.typical_low, gauges.typical_low)
+           OR gauges.typical_high IS NOT COALESCE(excluded.typical_high, gauges.typical_high)`,
       )
       .bind(s.station_no, s.name, s.river, s.catchment, s.lat, s.lon, s.ts_id, s.typical_low, s.typical_high),
   );
-  if (stmts.length) await db.batch(stmts);
-  return stmts.length;
+  const results = stmts.length ? await db.batch(stmts) : [];
+  return results.reduce((sum, r) => sum + (r.meta.changes ?? 0), 0);
 }
 
 export const HISTORY_PERIODS = ['P1D', 'P2D', 'P7D', 'P30D'] as const;
 export type HistoryPeriod = (typeof HISTORY_PERIODS)[number];
 
-/** Level history for one gauge, edge-cached for 15 minutes. Long periods are thinned to ≤ 400 points. */
+/** Keep the extremes of each bucket plus the endpoints, in chronological order. */
+export function thinHistory(points: LevelHistory['points']): LevelHistory['points'] {
+  if (points.length <= 400) return points;
+  const step = Math.ceil((points.length - 2) / 199);
+  const kept = [points[0]];
+  for (let start = 1; start < points.length - 1; start += step) {
+    let min = start;
+    let max = start;
+    for (let i = start + 1; i < Math.min(start + step, points.length - 1); i++) {
+      if (points[i].v < points[min].v) min = i;
+      if (points[i].v > points[max].v) max = i;
+    }
+    kept.push(points[Math.min(min, max)]);
+    if (min !== max) kept.push(points[Math.max(min, max)]);
+  }
+  kept.push(points[points.length - 1]);
+  return kept;
+}
 /**
  * A gauge's recent readings from SEPA, cached 15 minutes. The last good answer is also kept for a
  * week: when SEPA fails or returns nothing (an outage), that is served instead, marked unavailable,
  * so the graph still shows the readings up to the outage rather than nothing.
  */
-export async function levelHistory(stationNo: string, tsId: string, period: HistoryPeriod, ctx: ExecutionContext): Promise<LevelHistory> {
+export async function levelHistory(stationNo: string, tsId: string, period: HistoryPeriod, ctx: ExecutionContext,
+  onFresh?: (points: LevelHistory['points']) => Promise<void>, requireRaw = false,
+): Promise<LevelHistory> {
   const key = new Request(`https://cache.riverguide/history/${tsId}/${period}`);
   const lastGoodKey = new Request(`https://cache.riverguide/history-last-good/${tsId}/${period}`);
+  const empty = (): LevelHistory => ({ station_no: stationNo, period, points: [], unavailable: true });
+  const read = async (response: Response): Promise<LevelHistory> => {
+    // Existing cache entries can be thinned. Allow them to expire without another SEPA request.
+    if (requireRaw && !response.headers.has('x-raw-history')) return empty();
+    return (await response.json()) as LevelHistory;
+  };
   const cached = await caches.default.match(key);
-  if (cached) return (await cached.json()) as LevelHistory;
+  if (cached) return read(cached);
 
-  const put = (k: Request, body: LevelHistory, seconds: number) =>
-    ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(body), { headers: { 'cache-control': `public, max-age=${seconds}` } })));
+  const put = (k: Request, body: LevelHistory, seconds: number, raw: boolean) => {
+    const headers = new Headers({ 'cache-control': `public, max-age=${seconds}` });
+    if (raw) headers.set('x-raw-history', '1');
+    ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(body), { headers })));
+  };
   let pts: Array<[string, number]> = [];
   let failure: unknown = null;
   try {
@@ -281,21 +352,21 @@ export async function levelHistory(stationNo: string, tsId: string, period: Hist
     failure = e;
   }
   if (pts.length) {
-    const step = Math.max(1, Math.ceil(pts.length / 400));
-    const thinned = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
-    const history: LevelHistory = { station_no: stationNo, period, points: thinned.map(([t, v]) => ({ t, v })) };
-    put(key, history, 900);
-    put(lastGoodKey, history, 7 * 86400);
+    const history: LevelHistory = { station_no: stationNo, period, points: pts.map(([t, v]) => ({ t, v })) };
+    if (onFresh) ctx.waitUntil(onFresh(history.points).catch((e) => console.error('report level retry failed', e)));
+    put(key, history, 900, true);
+    put(lastGoodKey, history, 7 * 86400, true);
     return history;
   }
   // Nothing fresh: the last good readings, re-checked with SEPA every 2 minutes.
   const lastGood = await caches.default.match(lastGoodKey);
   const fallback: LevelHistory = lastGood
     ? { ...((await lastGood.json()) as LevelHistory), unavailable: true }
-    : { station_no: stationNo, period, points: [], unavailable: true };
+    : empty();
   if (!fallback.points.length && failure) throw failure;
-  put(key, fallback, 120);
-  return fallback;
+  const raw = !lastGood || lastGood.headers.has('x-raw-history');
+  put(key, fallback, 120, raw);
+  return requireRaw && !raw ? empty() : fallback;
 }
 
 /**

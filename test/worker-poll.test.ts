@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { type GaugePollRow, nextGaugeState, type PollFetched, rainIsDue } from '../src/worker/poll.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { type GaugePollRow, nextGaugeState, type PollFetched, pollReadings, rainIsDue, refreshGaugeMetadata, refreshRisingFallingIds, thinHistory } from '../src/worker/poll.ts';
+import { sqliteD1 } from './sqlite-d1.ts';
 import type { StoredRain } from '../src/worker/outlook.ts';
 
 const now = new Date('2026-10-08T12:00:00Z');
@@ -129,4 +130,87 @@ describe('rainIsDue', () => {
     const justAfterMidnight = new Date('2026-10-08T23:05:00Z');
     expect(rainIsDue(JSON.stringify({ ...rain, at: '2026-10-08T22:50:00.000Z' }), justAfterMidnight)).toBe(true);
   });
+});
+
+it('preserves short peaks and dips when thinning long history', () => {
+  const points = Array.from({ length: 900 }, (_, i) => ({
+    t: new Date(i * 900_000).toISOString(), v: i === 17 ? 4 : i === 18 ? 0 : 1,
+  }));
+  const result = thinHistory(points);
+  expect(result.length).toBeLessThanOrEqual(400);
+  expect(result).toEqual(points.filter((p) => result.includes(p)));
+  for (const i of [0, 17, 18, points.length - 1]) expect(result).toContain(points[i]);
+});
+
+it('uses stored day-ago readings, limits SEPA fallback to trend models and fetches rain once per cell', async () => {
+  const fake = await sqliteD1();
+  const param = fake.sql.prepare('INSERT INTO gauges (station_no, name, lat, lon, ts_id, recent, forecast_model) VALUES (?, ?, ?, -5, ?, ?, ?)');
+  const trend = JSON.stringify({ usable: true, deltas: [0, 1] });
+  const hour = Date.parse('2026-10-07T12:00:00Z') / 3_600_000;
+  param.run('1', 'One', 57.001, 't1', JSON.stringify([[hour, 0.42]]), trend);
+  param.run('2', 'Two', 57.002, 't2', '[]', trend);
+  param.run('3', 'Three', 57, 't3', '[]', null);
+  const fetcher = vi.fn(async (input: string) => {
+    const url = new URL(input);
+    if (url.hostname === 'api.open-meteo.com') {
+      return Response.json({ daily: {
+        time: ['2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10'],
+        precipitation_sum: [1, 2, 3, 4],
+      } });
+    }
+    if (url.searchParams.has('from')) return Response.json([{ ts_id: 't2', data: [['2026-10-07T12:00:00Z', 0.5]] }]);
+    return Response.json([]);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    await pollReadings(fake as unknown as D1Database, now);
+    const calls = fetcher.mock.calls.map(([url]) => new URL(url));
+    expect(calls.filter((u) => u.searchParams.has('from')).map((u) => u.searchParams.get('ts_id'))).toEqual(['t2']);
+    expect(calls.filter((u) => u.hostname === 'api.open-meteo.com').map((u) => Number(u.searchParams.get('latitude')))).toEqual([57]);
+    const gauges = fake.sql.prepare('SELECT level_day_ago, rain FROM gauges ORDER BY station_no').all();
+    expect(gauges.map((g) => g.level_day_ago)).toEqual([0.42, 0.5, null]);
+    expect(gauges[0].rain).toBeTruthy();
+    expect(gauges[1].rain).toBe(gauges[0].rain);
+    fake.sql.exec("UPDATE gauges SET rain = NULL WHERE station_no = '2'");
+    fetcher.mockClear();
+    await pollReadings(fake as unknown as D1Database, now);
+    expect(fetcher.mock.calls.some(([url]) => new URL(url).hostname === 'api.open-meteo.com')).toBe(false);
+    expect(fake.sql.prepare("SELECT rain FROM gauges WHERE station_no = '2'").get()?.rain).toBe(gauges[0].rain);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('does not rewrite unchanged rising and falling series IDs', async () => {
+  const fake = await sqliteD1();
+  fake.sql.exec("INSERT INTO gauges (station_no, name, lat, lon, ts_id, rf_ts_id) VALUES ('1', 'One', 57, -5, 't1', 'r1')");
+  vi.stubGlobal('fetch', async () => Response.json([
+    ['station_no', 'ts_id', 'parametertype_name'], ['1', 'r1', 'S'],
+  ]));
+  try {
+    expect(await refreshRisingFallingIds(fake as unknown as D1Database)).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps stored typical levels when metadata omits them and skips identical updates', async () => {
+  const fake = await sqliteD1();
+  fake.sql.exec("INSERT INTO gauges (station_no, name, lat, lon, ts_id, typical_low) VALUES ('1', 'One', 57, -5, 't1', 0.3)");
+  let name = 'One';
+  vi.stubGlobal('fetch', async (input: string) => {
+    const params = new URL(input).searchParams;
+    if (params.get('request') === 'getTimeseriesList') return Response.json([['station_no', 'ts_id'], ['1', 't1']]);
+    if (params.get('format') === 'objson') return Response.json([]);
+    return Response.json([['station_no', 'station_name', 'station_latitude', 'station_longitude'], ['1', name, '57', '-5']]);
+  });
+  try {
+    const db = fake as unknown as D1Database;
+    expect(await refreshGaugeMetadata(db)).toBe(0);
+    name = 'Updated';
+    expect(await refreshGaugeMetadata(db)).toBe(1);
+    expect(fake.sql.prepare('SELECT name, typical_low FROM gauges').get()).toMatchObject({ name, typical_low: 0.3 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -60,11 +60,15 @@ export async function verifyDevice(secret: string, token: string | undefined, no
 }
 
 export function deviceCookie(token: string): string {
-  return `${DEVICE_COOKIE}=${token}; Path=/api; Max-Age=${DEVICE_TTL_S}; HttpOnly; Secure; SameSite=Lax`;
+  return `${DEVICE_COOKIE}=${token}; Path=/api; Max-Age=${DEVICE_TTL_S}; HttpOnly; Secure; SameSite=Strict`;
 }
 
 export function sessionCookie(token: string): string {
   return `${SESSION_COOKIE}=${token}; Path=/api/chat; Max-Age=${SESSION_TTL_S}; HttpOnly; Secure; SameSite=Strict`;
+}
+
+export function localTurnstileBypass(url: string): boolean {
+  return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
 }
 
 export async function verifyTurnstile(secret: string, token: string, ip: string | null): Promise<boolean> {

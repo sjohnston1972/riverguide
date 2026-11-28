@@ -64,9 +64,23 @@ export async function releasingToday(db: D1Database): Promise<Set<string>> {
   const out = new Set<string>();
   for (const r of wtw.results) if (!coveredBySchedule(r.slug, loaded)) out.add(r.slug);
   for (const r of running.results) for (const s of freshetSource(r.source)?.sections ?? []) out.add(s.slug);
-  const now = Date.now();
-  if (loraEbbs(MODEL, now - DAY, now + DAY).some((e) => e.daylight && ukDate(e.main_wave) === today)) out.add(LORA_SLUG);
+  if (daylightEbb(today)) out.add(LORA_SLUG);
   return out;
+}
+
+function daylightEbb(today: string): boolean {
+  const now = Date.now();
+  return loraEbbs(MODEL, now - DAY, now + DAY).some((e) => e.daylight && ukDate(e.main_wave) === today);
+}
+
+export async function sectionReleasingToday(
+  db: D1Database, slug: string, today: string, dams: DamSchedule | null, legacyToday: boolean,
+): Promise<boolean> {
+  if (slug === LORA_SLUG) return daylightEbb(today);
+  if (!dams) return legacyToday;
+  const w = paddlingWindow(today);
+  return Boolean(await db.prepare('SELECT 1 FROM freshets WHERE source = ? AND start < ? AND end > ? LIMIT 1')
+    .bind(dams.key, w.to, w.from).first());
 }
 
 function coveredBySchedule(slug: string, loaded: Set<string>): boolean {
