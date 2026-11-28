@@ -35,7 +35,8 @@ const MIN_PEAK_HOURS = 12;
 
 /**
  * Peaks from the stored hours by SEPA's day, 09:00 UTC to 09:00 the next morning (both ends
- * included, as in SEPA's daily peaks): yesterday's, and today's so far. `day` is today's date.
+ * included, as in SEPA's daily peaks, so the 09:00 reading counts for both days): yesterday's,
+ * and today's so far. `day` is today's date.
  */
 export function waterDayPeaks(stored: StoredRecent | null, day: string): DayPeaks {
   const start = Date.parse(`${day}T09:00:00Z`) / HOUR;
@@ -43,7 +44,7 @@ export function waterDayPeaks(stored: StoredRecent | null, day: string): DayPeak
   const all = stored ?? [];
   return {
     yesterday: peak(all.filter(([h]) => h >= start - 24 && h <= start).map(([, v]) => v), MIN_PEAK_HOURS),
-    today: peak(all.filter(([h]) => h > start).map(([, v]) => v), 1),
+    today: peak(all.filter(([h]) => h >= start).map(([, v]) => v), 1),
   };
 }
 

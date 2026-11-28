@@ -37,6 +37,11 @@ export interface DailyRain {
   today: number;
   tomorrow: number;
   dayAfter: number;
+  /**
+   * mm of today's rain the river has yet to show: what is still to fall today plus what fell in the
+   * last few hours (worker/outlook.ts). Absent on rain stored before this was added: today's total is used.
+   */
+  pending?: number;
 }
 
 export interface LevelPrediction {
@@ -118,8 +123,29 @@ export function predictLevels(model: ForecastModel, current: number, rain: Daily
   };
 }
 
-/** Rain due today (mm) from which the river is expected to peak higher today than it stands now. */
-export const RAIN_DAY_MM = 5;
+/**
+ * Which predictor made an outlook: 1 = the grid from the level now (everything saved before
+ * snapshots recorded this); 2 = the rain-day branch as first built (never live); 3 = the rain-day
+ * branch phased in from 2 to 5 mm, with part of today's range carried. Raise it whenever
+ * `predictOutlook` would give different numbers, so corrections learned from one predictor's
+ * misses are never applied to another (worker/learning.ts).
+ */
+export const OUTLOOK_METHOD = 3;
+
+/**
+ * Rain the river has yet to show today (mm): the rain-day prediction is phased in from the first
+ * amount and used in full from the second. A ramp, not a step, so an hourly rain update of a
+ * fraction of a millimetre cannot move the outlook by much. Scored on a month of live outlooks:
+ * ending the ramp above 5 mm did worse on wet days.
+ */
+export const RAIN_DAY_FROM_MM = 2;
+export const RAIN_DAY_FULL_MM = 5;
+/**
+ * Share of the upside in today's estimated peak that is added to the top of the range. All of it
+ * made the range too wide (94% of peaks inside, for a range meant to hold 80%); none left one
+ * peak in five above it.
+ */
+const TODAY_RANGE_SHARE = 0.25;
 
 /**
  * A gauge's peaks by SEPA's day, which runs from 09:00 UTC to 09:00 the next morning (the days the
@@ -134,21 +160,34 @@ export interface DayPeaks {
  * The outlook as shown: `predictLevels`, except on a day with rain still to show in the river.
  *
  * The grid expects today's peak, which already includes today's rain. Fed the level from before
- * the rain it predicts a drop for tomorrow while the river is about to rise. So on a day with
- * RAIN_DAY_MM or more due, today's peak is estimated first (from yesterday's peak and the rain,
- * or what has been seen today if higher) and tomorrow is predicted from that. The range also
- * covers the plain prediction, in case the rain does not arrive. Drier days are left alone: there
+ * the rain it predicts a drop for tomorrow while the river is about to rise. So when there is
+ * rain the river has yet to show (`rain.pending`), today's peak is estimated first (from
+ * yesterday's peak and the rain, or what has been seen today if higher) and tomorrow is predicted
+ * from that. The range also covers the plain prediction, in case the rain does not arrive, and
+ * its top allows for today's peak coming in above the estimate. Drier days are left alone: there
  * the level now is the better guide to today's peak (checked against a month of live outlooks).
+ * So is a wet day once its rain has fallen and shown: the river is then past its peak, and the
+ * level now says more about tomorrow than the peak it has come down from.
  */
 export function predictOutlook(model: ForecastModel, current: number, rain: DailyRain, delta = 0, peaks: DayPeaks | null = null): LevelOutlook {
   const plain = predictLevels(model, current, rain, delta);
-  if (peaks?.yesterday == null || rain.today < RAIN_DAY_MM) return plain;
-  const expected = peaks.yesterday + lookupChange(model, peaks.yesterday, rain.yesterday, rain.today, delta)[0];
-  const today = Math.max(current, peaks.today ?? current, expected);
+  const weight = Math.min(1, Math.max(0, ((rain.pending ?? rain.today) - RAIN_DAY_FROM_MM) / (RAIN_DAY_FULL_MM - RAIN_DAY_FROM_MM)));
+  if (peaks?.yesterday == null || weight === 0) return plain;
+  // The trend passed is today's 24-hour change. The change between the two days' peaks before
+  // (what the grid was fitted on) scored no better on the 18 gauges that use it, so it is not fetched.
+  const [rise, , riseHi] = lookupChange(model, peaks.yesterday, rain.yesterday, rain.today, delta);
+  const today = Math.max(current, peaks.today ?? current, peaks.yesterday + rise);
   if (today <= current) return plain;
   const p = predictLevels(model, today, rain, today - peaks.yesterday);
-  const cover = (a: LevelPrediction, b: LevelPrediction): LevelPrediction => ({ level: a.level, lo: Math.min(a.lo, b.lo), hi: Math.max(a.hi, b.hi) });
-  return { tomorrow: cover(p.tomorrow, plain.tomorrow), dayAfter: cover(p.dayAfter, plain.dayAfter) };
+  const blend = (from: number, to: number) => r3(from + weight * (to - from));
+  const mix = (wet: LevelPrediction, dry: LevelPrediction, above: number): LevelPrediction => ({
+    level: blend(dry.level, wet.level),
+    lo: blend(dry.lo, Math.min(wet.lo, dry.lo)),
+    hi: blend(dry.hi, Math.max(wet.hi + above, dry.hi)),
+  });
+  // Tomorrow's range only: the day after's already held more peaks than it claims without it.
+  const above = TODAY_RANGE_SHARE * Math.max(0, peaks.yesterday + riseHi - today);
+  return { tomorrow: mix(p.tomorrow, plain.tomorrow, above), dayAfter: mix(p.dayAfter, plain.dayAfter, 0) };
 }
 
 export type Direction = 'rise' | 'fall' | 'steady';
