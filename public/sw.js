@@ -17,6 +17,15 @@ const NETWORK_WAIT_MS = 4000;
 const STATIC_MAX = 60;
 
 const isHtml = (res) => /^text\/html\b/i.test(res.headers.get('content-type') || '');
+
+/** Save a copy, but never let a failed save (storage full, a browser's cache error) fail the response itself. */
+async function keep(cache, key, res) {
+  try {
+    await cache.put(key, res);
+  } catch {
+    // The page still gets its response; the copy is saved on a later visit.
+  }
+}
 const isFileLike = (pathname) => /\/[^/]+\.[a-z0-9]+$/i.test(pathname);
 
 async function saveBuildAssets(html) {
@@ -92,12 +101,12 @@ async function networkFirst(event, cacheName, key, shouldCache, onSave) {
   const network = fetch(event.request).then(async (res) => {
     if (res.ok && (!shouldCache || shouldCache(res))) {
       if (onSave) event.waitUntil(onSave(res.clone()).catch(() => undefined));
-      await cache.put(key, res.clone());
+      await keep(cache, key, res.clone());
     }
     return res;
   });
   event.waitUntil(network.catch(() => undefined)); // keep refreshing the saved copy even after a fallback
-  const saved = await cache.match(key);
+  const saved = await cache.match(key).catch(() => undefined);
   if (!saved) return network;
   let timer;
   const slow = new Promise((resolve) => {
@@ -113,17 +122,26 @@ async function networkFirst(event, cacheName, key, shouldCache, onSave) {
   }
 }
 
-async function cacheFirst(request) {
-  const cache = await caches.open(STATIC);
-  const hit = await cache.match(request);
-  if (hit) return hit;
+async function cacheFirst(event) {
+  const request = event.request;
+  let cache;
+  try {
+    cache = await caches.open(STATIC);
+    const hit = await cache.match(request);
+    if (hit) return hit;
+  } catch {
+    // No cache to read: straight to the network.
+  }
   const res = await fetch(request);
   // Missing /assets/* returns the SPA shell (200 text/html): never cache HTML as a script, style or font.
-  if (res.ok && !isHtml(res)) {
-    await cache.put(request, res.clone());
-    if (new URL(request.url).pathname.startsWith('/assets/')) {
-      await trimBuildAssets(cache);
-    }
+  if (cache && res.ok && !isHtml(res)) {
+    const copy = res.clone();
+    event.waitUntil(
+      (async () => {
+        await keep(cache, request, copy);
+        if (new URL(request.url).pathname.startsWith('/assets/')) await trimBuildAssets(cache).catch(() => undefined);
+      })(),
+    );
   }
   return res;
 }
@@ -144,6 +162,6 @@ self.addEventListener('fetch', (event) => {
     return event.respondWith(networkFirst(event, API, url.pathname, (res) => !isHtml(res)));
   }
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/') || url.pathname.startsWith('/icons/') || url.pathname === '/theme-init.js') {
-    return event.respondWith(cacheFirst(req));
+    return event.respondWith(cacheFirst(event));
   }
 });

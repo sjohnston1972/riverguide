@@ -19,7 +19,7 @@ function keyUrl(req: Request | string): string {
   return new URL(raw, ORIGIN).toString();
 }
 
-function createSwHarness(fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
+function createSwHarness(fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>, opts: { failPut?: () => boolean } = {}) {
   const stores = new Map<string, Map<string, Response>>();
   const openCache = (name: string): FakeCache => {
     let store = stores.get(name);
@@ -33,6 +33,7 @@ function createSwHarness(fetchImpl: (input: RequestInfo | URL, init?: RequestIni
         return hit ? hit.clone() : undefined;
       },
       async put(req, res) {
+        if (opts.failPut?.()) throw new Error("InvalidAccessError: Failed to execute 'put' on 'Cache': Entry already exists.");
         store.set(keyUrl(req), res.clone());
       },
       async delete(req) {
@@ -119,6 +120,27 @@ function createSwHarness(fetchImpl: (input: RequestInfo | URL, init?: RequestIni
 }
 
 describe('service worker', () => {
+  it('still answers when the browser refuses to save a copy', async () => {
+    let failPut = false;
+    const sw = createSwHarness(
+      async (input) => {
+        const { pathname } = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, ORIGIN);
+        if (pathname === '/' || pathname.startsWith('/river/')) return new Response('<p>shell</p>', { headers: { 'content-type': 'text/html' } });
+        return new Response(pathname, { headers: { 'content-type': 'text/javascript' } });
+      },
+      { failPut: () => failPut },
+    );
+    await sw.install();
+    failPut = true;
+    // A chunk not saved at install, a navigation (shell saved at install) and an icon: all answered.
+    expect(await (await sw.dispatchFetch('/assets/graph-abc.js'))?.text()).toBe('/assets/graph-abc.js');
+    expect(await (await sw.dispatchFetch('/river/test', { mode: 'navigate' }))?.text()).toBe('<p>shell</p>');
+    expect(await (await sw.dispatchFetch('/icons/weather/static/rain.svg'))?.text()).toBe('/icons/weather/static/rain.svg');
+    // And a first visit with nothing saved at all.
+    const fresh = createSwHarness(async () => new Response('<p>shell</p>', { headers: { 'content-type': 'text/html' } }), { failPut: () => true });
+    expect(await (await fresh.dispatchFetch('/river/test', { mode: 'navigate' }))?.text()).toBe('<p>shell</p>');
+  });
+
   it('opens a first-time visit to a lazy page offline after installation and after a new shell', async () => {
     let online = true;
     let version = 'one';
