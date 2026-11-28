@@ -20,15 +20,24 @@ describe('computeOutlook without a usable model (direction from trend and rain)'
 
   it('rises on heavy rain whatever the trend, or on moderate rain while already rising', () => {
     expect(dir('falling', 10, 6)).toBe('rise');
+    expect(dir('unknown', 10, 6)).toBe('rise');
     expect(dir('rising', 3, 3)).toBe('rise');
     expect(dir('steady', 3, 3)).toBe('steady');
   });
 
-  it('falls when falling and little rain is due, or when it is dry and not rising', () => {
+  it('falls when already falling and little rain is due', () => {
     expect(dir('falling', 2, 2)).toBe('fall');
-    expect(dir('steady', 0.5, 1)).toBe('fall');
-    expect(dir('unknown', 0.5, 1)).toBe('fall');
+    expect(dir('falling', 0.5, 1)).toBe('fall');
+  });
+
+  it('stays steady when little rain is due and the level is steady', () => {
+    expect(dir('steady', 0.5, 1)).toBe('steady');
     expect(dir('rising', 0.5, 1)).toBe('steady');
+  });
+
+  it('gives no outlook for an unknown trend without enough rain to predict a rise', () => {
+    expect(computeOutlook(0.5, 'unknown', noModel, rain(0.5, 1), now)).toBeNull();
+    expect(computeOutlook(0.5, 'unknown', noModel, rain(3, 3), now)).toBeNull();
   });
 
   it('gives no numbers, only a direction', () => {
