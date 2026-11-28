@@ -296,18 +296,18 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
 
     const top = h(
       'div',
-      { class: `status-hero st-${d.status}`, 'aria-label': 'Current status' },
+      { class: `status-hero st-${d.status}` },
       h(
         'div',
         { class: 'hero-top' },
         h('div', { class: 'hero-pills' }, statusPill(d.status), step ? h('span', { class: `step-tag s-${step}` }, STEP_LABEL[step]) : null, tomorrowTag(d)),
         basis ? h('p', { class: 'hero-basis' }, basis) : null,
-        d.release_today ? h('p', { class: 'release-today' }, 'Scheduled release today.') : null,
+        d.release_today ? h('p', { class: 'release-today' }, d.tide_ebbs || d.slug === 'falls-of-lora-tidal-rapid' ? 'Working ebb today.' : 'Scheduled release today.') : null,
       ),
       h('div', { class: 'hero-actions' }, askBtn),
       detailsStrip(d),
     );
-    const card = h('section', { class: 'now-card' }, top);
+    const card = h('section', { class: 'now-card', 'aria-label': 'Current status' }, top);
     if (!links.length) {
       card.append(h('div', { class: 'now-body' }, h('p', { class: 'muted' }, 'No SEPA gauge is linked to this section. Check the guidebook for level advice.')));
       return { card, graph: null, keep: () => ({ station: null, period: 'P2D' }), destroy: my.end };
@@ -315,6 +315,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
 
     const multi = links.length > 1;
     const panel = h('div', { class: 'gauge-panel', id: `gauge-panel-${d.slug}`, role: multi ? 'tabpanel' : null });
+    const graphNote = h('p', { class: 'graph-note', hidden: true });
     const graphArea = h('div', { class: 'graph-area' });
     let selected = 0;
     let period = kept?.period ?? 'P2D';
@@ -371,6 +372,8 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       const link = links[selected];
       graph?.destroy();
       graph = null;
+      graphNote.hidden = true;
+      graphNote.textContent = '';
       graphArea.replaceChildren(h('div', { class: 'skel skel-graph', 'aria-hidden': 'true' }));
       try {
         // Rain is extra: the graph still draws without it.
@@ -396,10 +399,11 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
           );
           return;
         }
-        // SEPA down: the readings we last had, saying so.
+        // SEPA down: kept outside graphArea's role="img" so screen readers can read it.
         if (hist.unavailable) {
           const lastAt = hist.points[hist.points.length - 1].t;
-          graphArea.append(h('p', { class: 'graph-note' }, `SEPA isn't providing readings at the moment: showing readings up to ${clockTime(lastAt)}.`));
+          graphNote.textContent = `SEPA isn't providing readings at the moment: showing readings up to ${clockTime(lastAt)}.`;
+          graphNote.hidden = false;
         }
         const outlook = link.gauge.stale ? null : link.gauge.outlook;
         graph = mod.levelGraph(graphArea, hist.points, {
@@ -433,6 +437,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       'section',
       { class: 'now-graph' },
       h('div', { class: 'now-graph-head' }, h('h2', null, 'Level history'), h('div', { class: 'segmented', role: 'group', 'aria-label': 'Period' }, periodBtns)),
+      graphNote,
       graphArea,
     );
     // Entering or leaving the one-screen layout changes how the graph is sized.
@@ -454,16 +459,15 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       const headline = d.links.find((l) => l.station_no === d.station_no) ?? null;
       const g = headline?.gauge ?? null;
       // One line: trend, gauge, age. The level itself is the board's Now pill.
+      const lead = g
+        ? g.level != null && !g.stale && g.trend !== 'unknown'
+          ? h('b', { class: `trend-${g.trend}` }, `${TREND_ARROW[g.trend]} ${TREND_LABEL[g.trend]}`)
+          : g.level == null
+            ? 'No reading'
+            : null
+        : null;
       const reading = g
-        ? h(
-            'p',
-            { class: 'phone-trend' },
-            g.level != null && !g.stale && g.trend !== 'unknown'
-              ? h('b', { class: `trend-${g.trend}` }, `${TREND_ARROW[g.trend]} ${TREND_LABEL[g.trend]}`)
-              : g.level == null ? 'No reading' : null,
-            ` at ${g.name} · `,
-            age(g, 'stale: last reading '),
-          )
+        ? h('p', { class: 'phone-trend' }, lead, `${lead ? ' at ' : ''}${g.name} · `, age(g, 'stale: last reading '))
         : null;
       const board = headline ? gaugeBoard(headline, (cleanup) => top.add(cleanup)) : null;
       return board

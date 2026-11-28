@@ -15,7 +15,7 @@ export function placeItem(tag: string, p: Place): HTMLElement {
     null,
     h('span', { class: 'place-tag' }, tag),
     h('span', { class: 'place-label' }, p.label || `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`),
-    h('a', { class: 'place-dir', href: dir, target: '_blank', rel: 'noopener' }, 'Directions'),
+    h('a', { class: 'place-dir', href: dir, target: '_blank', rel: 'noopener', 'aria-label': `Directions to ${tag.toLowerCase()}` }, 'Directions'),
   );
 }
 

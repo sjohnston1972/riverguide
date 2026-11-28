@@ -431,3 +431,88 @@ describe('river page: phone panels and the keyboard (#96)', () => {
     expect(stops()).toEqual([-1, 0, -1, -1, -1]);
   });
 });
+
+describe('river page: accessibility and copy fixes (#108)', () => {
+  it('labels the now-card section rather than the status-hero div, and gives the trend arrow role="img"', async () => {
+    await mount(section());
+    expect(host.querySelector('.status-hero')?.hasAttribute('aria-label')).toBe(false);
+    expect(host.querySelector('.now-card')?.getAttribute('aria-label')).toBe('Current status');
+    const arrow = host.querySelector('.lvl-arrow');
+    expect(arrow?.getAttribute('role')).toBe('img');
+    expect(arrow?.getAttribute('aria-label')).toBe('rising');
+  });
+
+  it('places the SEPA outage note outside the graph role="img" container', async () => {
+    m.history.mockResolvedValue({
+      station_no: 'G1',
+      period: 'P2D',
+      points: [{ t: ago(60 * MIN), v: 0.7 }, { t: ago(12 * MIN), v: 0.8 }],
+      unavailable: true,
+    });
+    await mount(section());
+    const note = host.querySelector<HTMLElement>('.graph-note')!;
+    const area = host.querySelector<HTMLElement>('.graph-area')!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toContain("SEPA isn't providing readings");
+    expect(area.getAttribute('role')).toBe('img');
+    expect(area.contains(note)).toBe(false);
+  });
+
+  it('distinguishes put-in and take-out directions links', async () => {
+    const d = section();
+    d.put_in = { lat: 56.5, lon: -4.5, label: 'Upper bridge' };
+    d.take_out = { lat: 56.4, lon: -4.6, label: 'Lower car park' };
+    await mount(d);
+    const links = [...host.querySelectorAll<HTMLAnchorElement>('.place-dir')];
+    expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(['Directions to put-in', 'Directions to take-out']);
+  });
+
+  it('uses visually-hidden text inside weather day list items instead of aria-label on li', async () => {
+    m.weather.mockResolvedValue({
+      lat: 56.5,
+      lon: -4.5,
+      rain_past_24h_mm: 2,
+      rain_next_24h_mm: 5,
+      rain_next_48h_mm: 8,
+      now: { temp_c: 8, wind_kmh: 12, code: 61, is_day: true },
+      days: [
+        { date: '2026-11-28', code: 61, max_c: 9, min_c: 4, rain_mm: 5 },
+        { date: '2026-11-29', code: 3, max_c: 8, min_c: 3, rain_mm: 1 },
+        { date: '2026-11-30', code: 0, max_c: 7, min_c: 1, rain_mm: 0 },
+      ],
+      hours: [],
+    });
+    await mount(section({ at: { lat: 56.5, lon: -4.5 } }));
+    const items = [...host.querySelectorAll<HTMLLIElement>('.wx-day')];
+    expect(items).toHaveLength(3);
+    for (const li of items) {
+      expect(li.hasAttribute('aria-label')).toBe(false);
+      expect(li.querySelector('.visually-hidden')?.textContent).toContain('mm of rain.');
+    }
+  });
+
+  it('omits leading " at " on phone trend line when trend is unknown or reading is stale', async () => {
+    m.query(PHONE).matches = true;
+    const d = section({ levelAt: ago(26 * 60 * MIN) });
+    await mount(d);
+    expect(text('.phone-trend')).toMatch(/^Test Bridge · stale: last reading /);
+
+    page!.destroy!();
+    page = null;
+    host.replaceChildren();
+    const u = section();
+    u.links[0].gauge.trend = 'unknown';
+    u.trend = 'unknown';
+    await mount(u);
+    expect(text('.phone-trend')).toMatch(/^Test Bridge · 12 min ago$/);
+  });
+
+  it('shows "Working ebb today." rather than "Scheduled release today." for a tidal section', async () => {
+    const d = section();
+    d.slug = 'falls-of-lora-tidal-rapid';
+    d.release_today = true;
+    d.tide_ebbs = [];
+    await mount(d);
+    expect(text('.release-today')).toBe('Working ebb today.');
+  });
+});

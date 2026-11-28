@@ -76,10 +76,21 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
       '.',
     ),
   );
+  const target = location.hash.slice(1);
+  let scrolled = false;
+  let scrollFrame = 0;
+  const scrollToTarget = () => {
+    if (scrolled || !target) return;
+    const el = document.getElementById(target);
+    if (!el || el.hidden) return;
+    scrolled = true;
+    scrollFrame = requestAnimationFrame(() => el.scrollIntoView());
+  };
   const onConfig = () => {
     chat.hidden = !ctx.config()?.chat_enabled;
     chatPrivacy.hidden = !ctx.config()?.chat_enabled;
     feedback.hidden = !ctx.config()?.feedback_enabled;
+    scrollToTarget();
   };
   document.addEventListener('rg:config', onConfig);
 
@@ -136,7 +147,7 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
       h(
         'p',
         null,
-        "For about 110 gauges, river pages show where the level is likely to be tomorrow and the day after, with a likely range. It is worked out from that gauge's own history: on the most similar past days (similar level, similar rain that day and the next), how much did the river change? It uses the rain forecast for the gauge's location.",
+        "For about 175 gauges, river pages show where the level is likely to be tomorrow and the day after, with a likely range. It is worked out from that gauge's own history: on the most similar past days (similar level, similar rain that day and the next), how much did the river change? It uses the rain forecast for the gauge's location.",
       ),
       h(
         'p',
@@ -219,10 +230,11 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
     ),
   );
   // Links such as the footer's /about#privacy: the app scrolls to the top after a page mounts, so jump after that.
-  const target = location.hash.slice(1);
-  if (target) requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView());
+  // /about#feedback is hidden until /api/config arrives, so onConfig retries once it is shown.
+  scrollToTarget();
   return {
     destroy() {
+      cancelAnimationFrame(scrollFrame);
       document.removeEventListener('rg:config', onConfig);
       fb.destroy();
     },

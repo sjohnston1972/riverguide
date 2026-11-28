@@ -52,15 +52,22 @@ export function requireTerms(): void {
   const tick = h('input', { type: 'checkbox', id: 'terms-accept' });
   const go = h('button', { type: 'submit', class: 'btn btn-primary terms-go', disabled: true }, 'Continue');
   tick.addEventListener('change', () => (go.disabled = !tick.checked));
+  const heading = h('h2', { id: 'terms-title', tabindex: '-1' }, 'Before you use River Guide');
   const form = h(
     'form',
     { method: 'dialog', class: 'terms-form' },
-    h('h2', { id: 'terms-title' }, 'Before you use River Guide'),
+    heading,
     h('div', { class: 'terms-body' }, termsContent()),
     h('label', { class: 'terms-tick', for: 'terms-accept' }, tick, h('span', null, 'I understand and accept these terms')),
     go,
   );
   const dialog = h('dialog', { class: 'terms', 'aria-labelledby': 'terms-title' }, form);
+  // Focus the heading so short phones open at the top of the terms rather than scrolling down to the tick box.
+  const open = () => {
+    dialog.showModal();
+    heading.focus();
+    dialog.scrollTop = 0;
+  };
   // Escape doesn't close it: only accepting does.
   dialog.addEventListener('cancel', (e) => e.preventDefault());
   form.addEventListener('submit', (e) => {
@@ -72,12 +79,11 @@ export function requireTerms(): void {
   });
   dialog.addEventListener('close', () => {
     if (!accepted()) {
-      dialog.showModal();
+      open();
       return;
     }
     dialog.remove();
   });
   document.body.append(dialog);
-  dialog.showModal();
-  tick.focus();
+  open();
 }

@@ -322,7 +322,9 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
             map = m.createSectionsMap(mapEl);
           })
           .catch(() => {
-            mapEl.replaceChildren(errorBox("Couldn't load the map.", () => { mapLoading = null; void renderMap(shown); }));
+            mapLoading = null;
+            if (destroyed) return;
+            mapEl.replaceChildren(errorBox("Couldn't load the map.", () => void renderMap(applyFilters(sections ?? [], filters, favourites()).shown)));
           });
       }
       await mapLoading;

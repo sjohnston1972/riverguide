@@ -58,7 +58,8 @@ function weatherCards(w: Weather, now: WeatherNow, days: WeatherDay[]): Node[] {
         days.map((d, i) =>
           h(
             'li',
-            { class: 'wx-day', 'aria-label': `${dayName(d, i)}: ${sky(d.code).label.toLowerCase()}, high ${Math.round(d.max_c)} °C, low ${Math.round(d.min_c)} °C, ${d.rain_mm.toFixed(1)} mm of rain.` },
+            { class: 'wx-day' },
+            h('span', { class: 'visually-hidden' }, `${dayName(d, i)}: ${sky(d.code).label.toLowerCase()}, high ${Math.round(d.max_c)} °C, low ${Math.round(d.min_c)} °C, ${d.rain_mm.toFixed(1)} mm of rain.`),
             h('h3', { 'aria-hidden': 'true' }, dayName(d, i)),
             weatherIcon(d.code, true, 'wx-day-icon'),
             h('p', { class: 'wx-hl', 'aria-hidden': 'true' }, `${Math.round(d.max_c)}°`, h('span', null, ` ${Math.round(d.min_c)}°`)),

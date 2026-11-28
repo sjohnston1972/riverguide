@@ -92,7 +92,9 @@ export function rainSummary(hours: WeatherHour[]): string {
   const drizzleFirst = spells[0] !== first;
   let text =
     first.start === 0
-      ? `Raining now until about ${when(hourAfter(first.end), now)}: ${describe(first)}.`
+      ? first.end < hours.length - 1
+        ? `Raining now until about ${when(hourAfter(first.end), now)}: ${describe(first)}.`
+        : `Raining now: ${describe(first)}.`
       : `${drizzleFirst ? 'Mostly dry' : 'Dry'} until ${when(hours[first.start].time, now)}, then ${describe(first)}.`;
   if (rest.length) {
     const more = rest.reduce((n, s) => n + s.total, 0);

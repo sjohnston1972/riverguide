@@ -55,7 +55,7 @@ export function levelWithTrend(level: number | null, trend: Trend, stale = false
     'span',
     { class: `lvl trend-${trend}${stale ? ' lvl-stale' : ''}` },
     h('span', { class: 'lvl-num' }, formatLevel(level)),
-    arrow && level != null && !stale ? h('span', { class: 'lvl-arrow', title: TREND_LABEL[trend], 'aria-label': TREND_LABEL[trend] }, arrow) : null,
+    arrow && level != null && !stale ? h('span', { class: 'lvl-arrow', role: 'img', title: TREND_LABEL[trend], 'aria-label': TREND_LABEL[trend] }, arrow) : null,
     stale ? h('span', { class: 'lvl-stale-tag', title: 'Last reading is more than 3 hours old' }, 'old') : null,
   );
 }

@@ -56,4 +56,12 @@ describe('rainSummary', () => {
       'Raining now until about 14:00: 0.6 mm over 2 hours, heaviest 0.3 mm/h (slight) around 12:00. More rain from Fri 18:00 (3.0 mm in total).',
     );
   });
+
+  it('does not claim rain stops at the last hour when it rains through the whole 48 hours', () => {
+    const allWet: Record<number, number> = {};
+    for (let i = 0; i < 48; i++) allWet[i] = i === 10 ? 2.5 : 0.5;
+    const s = rainSummary(forecast(allWet));
+    expect(s).not.toContain('until about');
+    expect(s).toBe('Raining now: 26 mm over 48 hours, heaviest 2.5 mm/h (moderate) around 22:00.');
+  });
 });

@@ -2,12 +2,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SectionSummary } from '../src/shared/types.ts';
 
-const m = vi.hoisted(() => ({ sections: vi.fn(), offline: false, visible: true }));
+const m = vi.hoisted(() => ({
+  sections: vi.fn(),
+  createSectionsMap: vi.fn(),
+  offline: false,
+  visible: true,
+}));
 
 vi.mock('../src/client/api.ts', async (original) => ({
   ...(await original<typeof import('../src/client/api.ts')>()),
   sectionsOffline: () => m.offline,
   api: { sections: m.sections },
+}));
+vi.mock('../src/client/mapview.ts', () => ({
+  createSectionsMap: m.createSectionsMap,
 }));
 
 import type { AppCtx, Page } from '../src/client/main.ts';
@@ -40,6 +48,7 @@ beforeEach(() => {
   m.offline = false;
   m.visible = true;
   m.sections.mockReset();
+  m.createSectionsMap.mockReset();
   localStorage.clear();
   host = document.createElement('div');
   document.body.append(host);
@@ -100,5 +109,29 @@ describe('river list', () => {
     m.sections.mockRejectedValue(new Error('offline'));
     await vi.advanceTimersByTimeAsync(15 * MIN);
     expect(host.querySelector('.river-row .pill')?.textContent).toBe('Unknown');
+  });
+
+  it('retries loading the map after a failure when switching Map -> List -> Map (#108)', async () => {
+    const setSections = vi.fn();
+    m.createSectionsMap
+      .mockImplementationOnce(() => {
+        throw new Error('chunk failed');
+      })
+      .mockImplementationOnce(() => ({ setSections, show: vi.fn(), destroy: vi.fn() }));
+    await mount([summary()]);
+    page!.update!({ name: 'map', search: '' });
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.querySelector('.map-canvas .notice-error')).not.toBeNull();
+    expect(m.createSectionsMap).toHaveBeenCalledTimes(1);
+
+    // Switching back to list then map again retries instead of staying stuck on the error.
+    page!.update!({ name: 'list', search: '' });
+    page!.update!({ name: 'map', search: '' });
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.createSectionsMap).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.map-canvas .notice-error')).toBeNull();
+    expect(setSections).toHaveBeenCalledTimes(1);
   });
 });
