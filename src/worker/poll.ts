@@ -7,7 +7,7 @@ import { mergeRecent, type StoredRecent, waterDayPeaks } from '../shared/recent.
 import { fetchLevelStations, fetchRisingFallingIds, fetchSeriesValues, fetchSeriesWindow, latestAndHourAgo } from '../shared/sepa.ts';
 import { dayChange, gaugeTrend, isStale, ukToday } from '../shared/status.ts';
 import type { GaugeOutlook, LevelHistory } from '../shared/types.ts';
-import { computeOutlook, type StoredRain } from './outlook.ts';
+import { computeOutlook, pendingRain, type StoredRain } from './outlook.ts';
 
 const BATCH = 150; // ts_ids per KiWIS request; keeps URLs well under limits
 const RAIN_BATCH = 50; // locations per Open-Meteo request
@@ -372,23 +372,31 @@ export async function levelHistory(stationNo: string, tsId: string, period: Hist
 /**
  * Daily rainfall around now (yesterday, today, tomorrow, the day after) for up to
  * 50 gauges, from one Open-Meteo multi-location request. Feeds the level outlook.
+ * The hourly values are only used to tell how much of today's rain the river has yet to show.
  */
 export async function fetchRain(gauges: Array<{ station_no: string; lat: number; lon: number }>, now: Date): Promise<Array<[string, StoredRain | null]>> {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${gauges.map((g) => g.lat.toFixed(3)).join(',')}` +
-    `&longitude=${gauges.map((g) => g.lon.toFixed(3)).join(',')}&daily=precipitation_sum&past_days=1&forecast_days=3&timezone=Europe%2FLondon`;
+    `&longitude=${gauges.map((g) => g.lon.toFixed(3)).join(',')}&daily=precipitation_sum&hourly=precipitation&past_days=1&forecast_days=3&timezone=Europe%2FLondon`;
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
   const body = (await res.json()) as unknown;
-  const locs = (Array.isArray(body) ? body : [body]) as Array<{ daily?: { time: string[]; precipitation_sum: Array<number | null> } }>;
+  const locs = (Array.isArray(body) ? body : [body]) as Array<{
+    daily?: { time: string[]; precipitation_sum: Array<number | null> };
+    hourly?: { time: string[]; precipitation: Array<number | null> };
+  }>;
   const at = now.toISOString();
   const day = ukToday(now);
   const dates = [-1, 0, 1, 2].map((offset) => new Date(Date.parse(day) + offset * 86_400_000).toISOString().slice(0, 10));
   return gauges.map(({ station_no }, j) => {
-    const d = locs.length === gauges.length ? locs[j]?.daily : null;
+    const loc = locs.length === gauges.length ? locs[j] : null;
+    const d = loc?.daily;
     if (!Array.isArray(d?.time) || !Array.isArray(d?.precipitation_sum)) return [station_no, null];
     const p = dates.map((date) => d.precipitation_sum[d.time.indexOf(date)]);
     if (!p.every((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0)) return [station_no, null];
-    return [station_no, { day, yesterday: p[0], today: p[1], tomorrow: p[2], dayAfter: p[3], at }];
+    const rain: StoredRain = { day, yesterday: p[0], today: p[1], tomorrow: p[2], dayAfter: p[3], at };
+    // Without the hourly values the outlook falls back to today's total.
+    if (Array.isArray(loc?.hourly?.time) && Array.isArray(loc?.hourly?.precipitation)) rain.pending = pendingRain(loc.hourly.time, loc.hourly.precipitation, day, now);
+    return [station_no, rain];
   });
 }

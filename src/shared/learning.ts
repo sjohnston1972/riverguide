@@ -43,6 +43,8 @@ export interface LearnedOutlook {
   /** Show a direction only: live predictions have been worse than no change. */
   demoted: boolean;
   at: string;
+  /** The predictor whose checked outlooks these were learned from (OUTLOOK_METHOD in forecast.ts); absent on ones learned before it was recorded. */
+  method?: number;
 }
 
 /** Most recent checked days learned from (about a season). */

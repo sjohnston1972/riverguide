@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { type ForecastModel, RAIN_NODES } from '../src/shared/forecast.ts';
+import { type ForecastModel, OUTLOOK_METHOD, RAIN_NODES } from '../src/shared/forecast.ts';
 import type { LearnedOutlook } from '../src/shared/learning.ts';
-import { addDays, newPeaks, type SnapshotGaugeRow, snapshotOf } from '../src/worker/learning.ts';
+import { addDays, newPeaks, relearn, type SnapshotGaugeRow, snapshotOf, takeSnapshots } from '../src/worker/learning.ts';
 import { computeOutlook } from '../src/worker/outlook.ts';
+import { type SqliteDb, sqliteD1 } from './sqlite-d1.ts';
 
 const now = new Date('2026-10-28T07:15:00Z');
 const rain = { day: '2026-10-28', yesterday: 3, today: 4, tomorrow: 10, dayAfter: 1, at: '2026-10-28T07:00:00.000Z' };
@@ -50,6 +51,7 @@ describe('snapshotOf', () => {
       t1_lo: 0.95,
       t1_hi: 1.3,
       t2: 1.2,
+      method: OUTLOOK_METHOD,
     });
     expect(snapshotOf(row(), now)!.day_change).toBe(0.1);
   });
@@ -91,6 +93,7 @@ describe('computeOutlook with learned corrections', () => {
     skill: 0.2,
     demoted: false,
     at: now.toISOString(),
+    method: OUTLOOK_METHOD,
     ...over,
   });
   const t = now.getTime();
@@ -103,5 +106,56 @@ describe('computeOutlook with learned corrections', () => {
 
   it('shows a direction only for a demoted gauge', () => {
     expect(computeOutlook(1, 'steady', model, rain, t, 0.1, learned({ demoted: true }))).toMatchObject({ basis: 'trend', tomorrow: null });
+  });
+
+  it('does not apply corrections learned from another predictor’s outlooks, but keeps a demotion', () => {
+    const raw = computeOutlook(1, 'steady', model, rain, t, 0.1);
+    expect(computeOutlook(1, 'steady', model, rain, t, 0.1, learned({ method: OUTLOOK_METHOD - 1 }))).toEqual(raw);
+    expect(computeOutlook(1, 'steady', model, rain, t, 0.1, learned({ method: undefined }))).toEqual(raw);
+    expect(computeOutlook(1, 'steady', model, rain, t, 0.1, learned({ method: undefined, demoted: true }))).toMatchObject({ basis: 'trend', tomorrow: null });
+  });
+});
+
+describe('the daily job and the predictor’s method', () => {
+  const addGauge = (sql: SqliteDb, station: string, learned: LearnedOutlook | null) =>
+    sql
+      .prepare(
+        `INSERT INTO gauges (station_no, name, lat, lon, ts_id, level, level_at, level_day_ago, level_day_ago_at, forecast_model, rain, outlook, learned)
+         VALUES (?, 'Test', 56, -4, ?, 1, ?, 0.9, ?, ?, ?, NULL, ?)`,
+      )
+      .run(station, `ts-${station}`, '2026-10-28T07:00:00.000Z', '2026-10-27T07:00:00.000Z', JSON.stringify(model), JSON.stringify(rain), learned && JSON.stringify(learned));
+  // 40 checked days on which the peak came in about 0.2 m above the prediction: enough for a bias to be learned.
+  const addChecked = (sql: SqliteDb, station: string, method: number | null) => {
+    for (let i = 40; i >= 1; i--) {
+      sql
+        .prepare(
+          `INSERT INTO outlook_snapshots (station_no, issued_day, issued_at, level_now, rain_today, rain_tomorrow, rain_day_after, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, actual_t1, actual_t2, method)
+           VALUES (?, ?, ?, 1, 0, 0, 0, 1.1, 0.95, 1.3, 1.2, 0.9, 1.6, ?, 1.2, ?)`,
+        )
+        .run(station, addDays('2026-10-28', -i), now.toISOString(), 1.3 + (i % 3) * 0.01, method);
+    }
+  };
+
+  it('saves each snapshot with the method that made it', async () => {
+    const fake = await sqliteD1();
+    addGauge(fake.sql, 'A', null);
+    expect(await takeSnapshots(fake as unknown as D1Database, now)).toBe(1);
+    expect(fake.sql.prepare('SELECT method FROM outlook_snapshots').all()).toEqual([{ method: OUTLOOK_METHOD }]);
+  });
+
+  it('learns only from outlooks made by the current predictor', async () => {
+    const fake = await sqliteD1();
+    const old: LearnedOutlook = { days: 29, tomorrow: { bias: 0.15, scale: 1 }, day_after: { bias: 0, scale: 1 }, skill: null, demoted: false, at: now.toISOString() };
+    for (const [station, method] of [['OLD', OUTLOOK_METHOD - 1], ['NONE', null], ['NEW', OUTLOOK_METHOD]] as Array<[string, number | null]>) {
+      addGauge(fake.sql, station, station === 'NEW' ? null : old);
+      addChecked(fake.sql, station, method);
+    }
+    expect(await relearn(fake as unknown as D1Database, now)).toBe(1);
+    const stored = (station: string) => JSON.parse(String(fake.sql.prepare('SELECT learned FROM gauges WHERE station_no = ?').get(station)!.learned)) as LearnedOutlook;
+    expect(stored('NEW').method).toBe(OUTLOOK_METHOD);
+    expect(stored('NEW').tomorrow.bias).toBeGreaterThan(0.1);
+    // Gauges with nothing checked under this predictor keep what they had, which computeOutlook no longer applies.
+    expect(stored('OLD')).toEqual(old);
+    expect(stored('NONE')).toEqual(old);
   });
 });

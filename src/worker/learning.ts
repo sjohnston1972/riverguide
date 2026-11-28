@@ -3,7 +3,7 @@
 // re-learn each gauge's corrections (the method is in shared/learning.ts).
 // About 3 SEPA requests and a few hundred D1 writes a day.
 
-import { type ForecastModel, predictOutlook } from '../shared/forecast.ts';
+import { type ForecastModel, OUTLOOK_METHOD, predictOutlook } from '../shared/forecast.ts';
 import { parseJson } from '../shared/json.ts';
 import { type CheckedDay, learnOutlook, type LearnedOutlook, MIN_TRAIN, WINDOW } from '../shared/learning.ts';
 import { type StoredRecent, waterDayPeaks } from '../shared/recent.ts';
@@ -53,6 +53,8 @@ export interface Snapshot {
   t2: number | null;
   t2_lo: number | null;
   t2_hi: number | null;
+  /** The predictor that made t1 and t2 (OUTLOOK_METHOD). */
+  method: number;
 }
 
 /** Today's snapshot for a gauge, or null without a fresh level or today's rain (when there is no outlook either). */
@@ -83,6 +85,7 @@ export function snapshotOf(row: SnapshotGaugeRow, now: Date): Snapshot | null {
     t2: p?.dayAfter.level ?? null,
     t2_lo: p?.dayAfter.lo ?? null,
     t2_hi: p?.dayAfter.hi ?? null,
+    method: OUTLOOK_METHOD,
   };
 }
 
@@ -106,11 +109,11 @@ export async function takeSnapshots(db: D1Database, now: Date): Promise<number> 
         db
           .prepare(
             `INSERT OR IGNORE INTO outlook_snapshots (station_no, issued_day, issued_at, level_now, day_change, rain_today, rain_tomorrow, rain_day_after,
-               shown_basis, shown_direction, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               shown_basis, shown_direction, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, method)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(s.station_no, s.issued_day, s.issued_at, s.level_now, s.day_change, s.rain_today, s.rain_tomorrow, s.rain_day_after,
-            s.shown_basis, s.shown_direction, s.t1, s.t1_lo, s.t1_hi, s.t2, s.t2_lo, s.t2_hi),
+            s.shown_basis, s.shown_direction, s.t1, s.t1_lo, s.t1_hi, s.t2, s.t2_lo, s.t2_hi, s.method),
       );
     }
     // This morning's "yesterday" is the rain that fell on the day of yesterday's snapshot and the day after the one before.
@@ -193,16 +196,21 @@ interface CheckedRow {
 /** Same corrections and state, ignoring when they were computed. */
 const sameLearned = (a: LearnedOutlook | null, b: LearnedOutlook | null) => JSON.stringify(a && { ...a, at: '' }) === JSON.stringify(b && { ...b, at: '' });
 
-/** Re-learn every gauge's corrections from its checked snapshots; writes only the gauges that changed. */
+/**
+ * Re-learn every gauge's corrections from its checked snapshots; writes only the gauges that changed.
+ * Only snapshots made by the current predictor count (ones from before the column have no method):
+ * another predictor's misses say nothing about this one's. After a change of method a gauge
+ * therefore starts again with no corrections, keeping only whether it was demoted.
+ */
 export async function relearn(db: D1Database, now: Date): Promise<number> {
   const since = addDays(ukToday(now), -(WINDOW + MIN_TRAIN + CHECK_DAYS));
   const [{ results: rows }, { results: current }] = await Promise.all([
     db
       .prepare(
         `SELECT station_no, level_now, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, actual_t1, actual_t2 FROM outlook_snapshots
-         WHERE issued_day >= ? AND t1 IS NOT NULL AND (actual_t1 IS NOT NULL OR actual_t2 IS NOT NULL) ORDER BY issued_day`,
+         WHERE issued_day >= ? AND method = ? AND t1 IS NOT NULL AND (actual_t1 IS NOT NULL OR actual_t2 IS NOT NULL) ORDER BY issued_day`,
       )
-      .bind(since)
+      .bind(since, OUTLOOK_METHOD)
       .all<CheckedRow>(),
     db.prepare('SELECT station_no, learned FROM gauges WHERE learned IS NOT NULL').all<{ station_no: string; learned: string }>(),
   ]);
@@ -215,7 +223,7 @@ export async function relearn(db: D1Database, now: Date): Promise<number> {
     const tomorrow: CheckedDay[] = list.filter((r) => r.actual_t1 != null).map((r) => ({ now: r.level_now, pred: r.t1, lo: r.t1_lo, hi: r.t1_hi, actual: r.actual_t1! }));
     const dayAfter: CheckedDay[] = list.filter((r) => r.actual_t2 != null).map((r) => ({ now: r.level_now, pred: r.t2, lo: r.t2_lo, hi: r.t2_hi, actual: r.actual_t2! }));
     const old = prev.get(station) ?? null;
-    const next = learnOutlook(tomorrow, dayAfter, old?.demoted ?? false, now);
+    const next: LearnedOutlook = { ...learnOutlook(tomorrow, dayAfter, old?.demoted ?? false, now), method: OUTLOOK_METHOD };
     if (!sameLearned(old, next)) stmts.push(db.prepare('UPDATE gauges SET learned = ? WHERE station_no = ?').bind(JSON.stringify(next), station));
   }
   await inChunks(db, stmts);

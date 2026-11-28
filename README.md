@@ -112,6 +112,8 @@ Each morning at 07:22 UK time (`src/worker/learning.ts`, method in `src/shared/l
 
 Corrections are stored in `gauges.learned` and applied on the next poll. With daily snapshots, the first corrections can appear about five weeks after a gauge starts being checked.
 
+Each snapshot records which predictor made it (`OUTLOOK_METHOD` in `src/shared/forecast.ts`), and corrections are learned only from snapshots made by the current one. Raise the number whenever the prediction itself changes: every gauge then starts again without corrections (a demoted gauge stays demoted until it recovers), rather than being corrected for the old predictor's misses.
+
 ```sh
 npm run data:learning     # per gauge: checked days, live skill, range coverage, and what has been switched on
 ```
