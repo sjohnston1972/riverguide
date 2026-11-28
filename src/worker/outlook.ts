@@ -69,7 +69,8 @@ export function computeOutlook(
   }
   // No trustworthy model: a plain direction from the trend and the rain to come.
   const wet = rain.today + rain.tomorrow;
+  if (trend === 'unknown' && wet < 15) return null;
   const dir: GaugeOutlook['direction'] =
-    wet >= 15 || (trend === 'rising' && wet >= 5) ? 'rise' : trend === 'falling' && wet < 5 ? 'fall' : wet < 2 && trend !== 'rising' ? 'fall' : 'steady';
+    wet >= 15 || (trend === 'rising' && wet >= 5) ? 'rise' : trend === 'falling' && wet < 5 ? 'fall' : 'steady';
   return { basis: 'trend', direction: dir, tomorrow: null, day_after: null, ...base };
 }
