@@ -62,7 +62,8 @@
   min-width: 180px;
 }
 
-.popup-name {
+/* With .leaflet-container: Leaflet colours every link in the map its own blue. */
+.leaflet-container a.popup-name {
   font: 700 1.1rem/1.2 var(--font-display);
   color: var(--ink);
   text-decoration: none;
@@ -84,6 +85,10 @@
 .popup-link {
   font-weight: 600;
   margin-top: 4px;
+}
+
+.leaflet-container a.popup-link {
+  color: var(--loch);
 }
 
 /* Higher specificity: Leaflet's own CSS loads later (lazily) and would otherwise win. */
