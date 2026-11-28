@@ -5,7 +5,7 @@ import { ApiError, api, sectionOffline } from '../api.ts';
 import { bandBar } from '../bandbar.ts';
 import { communityPanel } from '../community.ts';
 import { rainBetween } from '../rainlayer.ts';
-import { errorBox, levelWithTrend, skeletonLines, statusPill, tomorrowTag, veryHighForGaugeTag } from '../components.ts';
+import { errorBox, isEstimatedBasis, levelWithTrend, skeletonLines, statusPill, tomorrowTag, veryHighForGaugeTag } from '../components.ts';
 import { gaugeBoard } from '../gaugeboard.ts';
 import { append, clear, h, icon } from '../dom.ts';
 import { favButton, setFavouriteName } from '../favourites.ts';
@@ -306,7 +306,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       h(
         'div',
         { class: 'hero-top' },
-        h('div', { class: 'hero-pills' }, statusPill(d.status), veryHighForGaugeTag(d), step ? h('span', { class: `step-tag s-${step}` }, STEP_LABEL[step]) : null, tomorrowTag(d)),
+        h('div', { class: 'hero-pills' }, statusPill(d.status, 'sm', isEstimatedBasis(d.status_basis)), veryHighForGaugeTag(d), step ? h('span', { class: `step-tag s-${step}` }, STEP_LABEL[step]) : null, tomorrowTag(d)),
         basis ? h('p', { class: 'hero-basis' }, basis) : null,
         noUpperLimit(d, 'hero-basis'),
         d.release_today ? h('p', { class: 'release-today' }, d.tide_ebbs || d.slug === 'falls-of-lora-tidal-rapid' ? 'Working ebb today.' : 'Scheduled release today.') : null,
@@ -335,7 +335,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
         'button',
         { type: 'button', role: 'tab', class: 'gauge-tab', id: `gauge-tab-${l.station_no}`, 'aria-controls': panel.id, 'aria-selected': String(i === 0), tabindex: i === 0 ? '0' : '-1' },
         h('span', { class: 'gauge-tab-name' }, l.gauge.name),
-        h('span', { class: 'gauge-tab-meta' }, statusPill(l.status), l.gauge.level != null ? h('span', null, formatLevel(l.gauge.level)) : null),
+        h('span', { class: 'gauge-tab-meta' }, statusPill(l.status, 'sm', isEstimatedBasis(l.basis)), l.gauge.level != null ? h('span', null, formatLevel(l.gauge.level)) : null),
       );
       t.addEventListener('click', () => select(i));
       t.addEventListener('keydown', (e) => {
@@ -461,7 +461,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     // The pills and the Scale panel show the reading: they are drawn again, with the now card, when it changes.
     let top = scope();
     my.add(() => top.end());
-    const topPills = (d: SectionDetail) => [statusPill(d.status), veryHighForGaugeTag(d), d.step ? h('span', { class: `step-tag s-${d.step}` }, STEP_LABEL[d.step]) : null, tomorrowTag(d)];
+    const topPills = (d: SectionDetail) => [statusPill(d.status, 'sm', isEstimatedBasis(d.status_basis)), veryHighForGaugeTag(d), d.step ? h('span', { class: `step-tag s-${d.step}` }, STEP_LABEL[d.step]) : null, tomorrowTag(d)];
     const scaleBody = (d: SectionDetail): Array<Node | null> => {
       const headline = d.links.find((l) => l.station_no === d.station_no) ?? null;
       const g = headline?.gauge ?? null;

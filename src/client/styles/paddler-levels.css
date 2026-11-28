@@ -66,6 +66,12 @@
 .hero-pills > .pill-high { color: var(--st-high-ink); }
 .hero-pills > .pill-unknown { color: var(--st-unknown-ink); }
 
+.hero-pills > .pill.pill-estimate {
+  background: transparent;
+  border: 1.5px solid currentColor;
+  box-shadow: none;
+}
+
 .hero-pills > .pill .pill-dot,
 .hero-pills > .step-tag::before {
   width: 10px;

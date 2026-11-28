@@ -1,12 +1,26 @@
 // Small shared UI pieces.
 
-import type { Confidence, SectionStatus, SectionSummary, StatusBasis, Trend } from '../shared/types.ts';
+import type { BandBasis, Confidence, SectionStatus, SectionSummary, StatusBasis, Trend } from '../shared/types.ts';
 import { tomorrowUnsure, ukToday } from '../shared/status.ts';
 import { h } from './dom.ts';
 import { COMMUNITY_TOOLTIP, formatLevel, OUTLOOK_ARROW, STATUS_LABEL, STEP_LABEL, TREND_ARROW, TREND_LABEL, weekdayAfter } from './labels.ts';
 
-export function statusPill(status: SectionStatus, size: 'sm' | 'lg' = 'sm'): HTMLSpanElement {
-  return h('span', { class: `pill pill-${status} pill-${size}` }, h('span', { class: 'pill-dot', 'aria-hidden': 'true' }), STATUS_LABEL[status]);
+const ESTIMATE_TOOLTIP = 'Estimated paddling band';
+
+/** True when a band's thresholds are an estimate rather than set by people. */
+export function isEstimatedBasis(basis: StatusBasis | BandBasis): boolean {
+  return basis === 'estimate' || basis === 'guide' || basis === 'duration' || basis === 'typical-relative';
+}
+
+export function statusPill(status: SectionStatus, size: 'sm' | 'lg' = 'sm', estimated = false): HTMLSpanElement {
+  const outline = estimated && status !== 'unknown';
+  return h(
+    'span',
+    { class: `pill pill-${status} pill-${size}${outline ? ' pill-estimate' : ''}`, title: outline ? ESTIMATE_TOOLTIP : null },
+    h('span', { class: 'pill-dot', 'aria-hidden': 'true' }),
+    STATUS_LABEL[status],
+    outline ? h('span', { class: 'visually-hidden' }, ' (estimated band)') : null,
+  );
 }
 
 export function veryHighForGaugeTag(s: Pick<SectionSummary, 'very_high_for_gauge' | 'stale'>): HTMLElement | null {

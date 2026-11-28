@@ -217,4 +217,74 @@ describe('river list', () => {
     expect(host.querySelector('.map-canvas .notice-error')).toBeNull();
     expect(setSections).toHaveBeenCalledTimes(1);
   });
+
+  it('draws estimated bands as outlined pills on rows, map pins and popups, leaving people-set and unknown solid (#85)', async () => {
+    await mount([
+      summary({ slug: 'est', name: 'Est River', status: 'runnable', status_basis: 'estimate' }),
+      summary({ slug: 'man', name: 'Man River', status: 'runnable', status_basis: 'manual' }),
+      summary({ slug: 'est-stale', name: 'Stale Est', status: 'unknown', status_basis: 'estimate', level_at: ago(26 * 60 * MIN), stale: true }),
+    ]);
+    const pills = [...host.querySelectorAll<HTMLElement>('.river-row .pill')];
+    const byName = (n: string) => [...host.querySelectorAll('.river-row')].find((r) => r.querySelector('.row-name')?.textContent === n)!.querySelector<HTMLElement>('.pill')!;
+    expect(pills).toHaveLength(3);
+
+    const estPill = byName('Est River');
+    expect(estPill.classList.contains('pill-estimate')).toBe(true);
+    expect(estPill.getAttribute('title')).toMatch(/estimate/i);
+    expect(estPill.querySelector('.visually-hidden')?.textContent).toMatch(/estimate/i);
+
+    const manPill = byName('Man River');
+    expect(manPill.classList.contains('pill-estimate')).toBe(false);
+    expect(manPill.hasAttribute('title')).toBe(false);
+    expect(manPill.querySelector('.visually-hidden')).toBeNull();
+
+    const stalePill = byName('Stale Est');
+    expect(stalePill.classList.contains('pill-unknown')).toBe(true);
+    expect(stalePill.classList.contains('pill-estimate')).toBe(false);
+    expect(stalePill.hasAttribute('title')).toBe(false);
+
+    // Map pins, popups and legend.
+    const { createSectionsMap } = await vi.importActual<typeof import('../src/client/mapview.ts')>('../src/client/mapview.ts');
+    const add = vi.spyOn(L.Marker.prototype, 'addTo');
+    const mapHost = document.createElement('div');
+    document.body.append(mapHost);
+    const map = createSectionsMap(mapHost);
+    try {
+      const estApprox = summary({ slug: 'ea', name: 'Approx Est', lat: 56, lon: -4, status: 'low', status_basis: 'estimate', location_precision: 'approx' });
+      const people = summary({ slug: 'pp', name: 'People', lat: 56.5, lon: -4, status: 'runnable', status_basis: 'paddler' });
+      const unknownEst = summary({ slug: 'ue', name: 'Unknown Est', lat: 57, lon: -4, status: 'unknown', status_basis: 'estimate' });
+      map.setSections([estApprox, people, unknownEst]);
+      await vi.advanceTimersByTimeAsync(0);
+      const markers = add.mock.contexts as L.Marker[];
+      const pinFor = (slug: string) => markers.find((mk) => (mk.options.title ?? '').startsWith(slug))!;
+
+      const estMarker = pinFor('Approx Est');
+      expect(estMarker.getElement()?.classList.contains('pin-estimate')).toBe(true);
+      expect(estMarker.getElement()?.classList.contains('pin-approx')).toBe(true);
+      expect(estMarker.options.title).toContain('estimated band');
+      estMarker.openPopup();
+      expect(mapHost.querySelector('.popup-status .pill')?.classList.contains('pill-estimate')).toBe(true);
+
+      const peopleMarker = pinFor('People');
+      expect(peopleMarker.getElement()?.classList.contains('pin-estimate')).toBe(false);
+
+      const unkMarker = pinFor('Unknown Est');
+      expect(unkMarker.getElement()?.classList.contains('pin-estimate')).toBe(false);
+
+      // Legend explains solid vs outlined.
+      const legendText = mapHost.querySelector('.map-legend')?.textContent ?? '';
+      expect(mapHost.querySelector('.map-legend .dot-estimate')).not.toBeNull();
+      expect(legendText).toMatch(/outlined.*solid/i);
+
+      // Quiet refresh changing basis from estimate to community removes the outline from pin and popup.
+      map.setSections([{ ...estApprox, status_basis: 'community' }, people, unknownEst], true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(estMarker.getElement()?.classList.contains('pin-estimate')).toBe(false);
+      expect(mapHost.querySelector('.popup-status .pill')?.classList.contains('pill-estimate')).toBe(false);
+    } finally {
+      map.destroy();
+      mapHost.remove();
+      add.mockRestore();
+    }
+  });
 });

@@ -50,6 +50,11 @@
 .dot-unknown {
   background: var(--st-unknown);
 }
+.dot-estimate {
+  background: var(--marker-ring);
+  border: 2.5px solid var(--ink-2);
+  box-shadow: 0 0 0 1px var(--marker-ring);
+}
 .dot-approx {
   background: transparent;
   border: 2px dashed var(--ink-2);

@@ -1,7 +1,7 @@
 // Sections map (lazy-loaded with Leaflet).
 
 import type { SectionStatus, SectionSummary } from '../shared/types.ts';
-import { estimateMark, levelWithTrend, statusPill, tomorrowTag, unknownReason, veryHighForGaugeTag } from './components.ts';
+import { estimateMark, isEstimatedBasis, levelWithTrend, statusPill, tomorrowTag, unknownReason, veryHighForGaugeTag } from './components.ts';
 import { h } from './dom.ts';
 import { gradeLabel, STATUS_LABEL, STEP_LABEL } from './labels.ts';
 import { baseMap, L, SCOTLAND_BOUNDS } from './maplib.ts';
@@ -23,7 +23,7 @@ function popup(s: SectionSummary): HTMLElement {
     h(
       'p',
       { class: 'popup-status' },
-      statusPill(s.status),
+      statusPill(s.status, 'sm', isEstimatedBasis(s.status_basis)),
       veryHighForGaugeTag(s),
       s.step ? h('span', { class: `step-tag s-${s.step}` }, STEP_LABEL[s.step]) : (estimateMark(s.status_basis, s.status_confidence) ?? unknownReason(s)),
       s.level != null ? levelWithTrend(s.level, s.trend, s.stale) : null,
@@ -50,6 +50,7 @@ export function createSectionsMap(el: HTMLElement): SectionsMap {
       'div',
       { class: 'map-legend' },
       LEGEND.map((s) => h('div', { class: 'legend-item' }, h('span', { class: `legend-dot dot-${s}`, 'aria-hidden': 'true' }), STATUS_LABEL[s])),
+      h('div', { class: 'legend-item' }, h('span', { class: 'legend-dot dot-estimate', 'aria-hidden': 'true' }), 'Outlined: estimate (solid: set)'),
       h('div', { class: 'legend-item' }, h('span', { class: 'legend-dot dot-approx', 'aria-hidden': 'true' }), 'Approximate location'),
     );
     L.DomEvent.disableClickPropagation(box);
@@ -74,9 +75,16 @@ export function createSectionsMap(el: HTMLElement): SectionsMap {
       pts.push([s.lat, s.lon]);
       const cached = markers.get(s.slug);
       const approx = s.location_precision === 'approx';
+      const estimated = isEstimatedBasis(s.status_basis) && s.status !== 'unknown';
       const size = approx ? 16 : 18;
-      const icon = () => L.divIcon({ className: `river-pin pin-${s.status}${approx ? ' pin-approx' : ''}`, html: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
-      const label = `${s.name}: ${STATUS_LABEL[s.status]}`;
+      const icon = () =>
+        L.divIcon({
+          className: `river-pin pin-${s.status}${estimated ? ' pin-estimate' : ''}${approx ? ' pin-approx' : ''}`,
+          html: '',
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+        });
+      const label = `${s.name}: ${STATUS_LABEL[s.status]}${estimated ? ' (estimated band)' : ''}`;
       if (cached) {
         const { marker, section: prev } = cached;
         cached.section = s;
@@ -85,11 +93,12 @@ export function createSectionsMap(el: HTMLElement): SectionsMap {
         // Moving or updating an open popup normally pans the map to make it fit.
         if (open) open.options.autoPan = false;
         if (s.lat !== prev.lat || s.lon !== prev.lon) marker.setLatLng([s.lat, s.lon]);
-        if (s.status !== prev.status || approx !== (prev.location_precision === 'approx')) {
+        const prevEstimated = isEstimatedBasis(prev.status_basis) && prev.status !== 'unknown';
+        if (s.status !== prev.status || approx !== (prev.location_precision === 'approx') || estimated !== prevEstimated) {
           marker.setIcon(icon());
           marker.setZIndexOffset(s.status === 'runnable' ? 1000 : 0);
         }
-        if (s.name !== prev.name || s.status !== prev.status) {
+        if (s.name !== prev.name || s.status !== prev.status || estimated !== prevEstimated) {
           marker.options.title = marker.options.alt = label;
           marker.getElement()?.setAttribute('title', label);
           marker.setTooltipContent(h('span', null, label));

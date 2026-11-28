@@ -122,6 +122,32 @@
 .gb-above { --step: var(--st-unknown); }
 .gb-typical { --step: var(--loch); }
 
+/* Paddler steps on a manual/community band: thin horizontal marks with their names on the right. */
+.gb-bands.has-step-marks .gb-text {
+  padding-right: 68px;
+}
+
+.gb-step-mark {
+  position: absolute;
+  left: 8px;
+  right: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--ink) 45%, transparent);
+  pointer-events: none;
+}
+
+.gb-step-name {
+  position: absolute;
+  right: 6px;
+  top: 0;
+  transform: translateY(-50%);
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--ink);
+  font: 600 0.7rem/1.1 var(--font-display);
+  white-space: nowrap;
+}
+
 .gb-key {
   display: flex;
   flex-wrap: wrap;

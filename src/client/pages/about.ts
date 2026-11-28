@@ -141,6 +141,14 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
           WTW(),
           ': scrape, low, medium, high, very high and huge, each a level on a SEPA gauge. The list and river pages show which step a river is on now (for example "Medium"). Runnable means scrape to high. Very high and huge show as too high, on every section whose gauge has these levels, even where its band was set another way. (Where’s the Water itself only counts huge as too high: very high is big water for experienced paddlers.)',
         ),
+        h('dt', null, '4. Estimates'),
+        h(
+          'dd',
+          null,
+          'For sections without any of the above, the band is an estimate: taken from guidebook levels where given, or worked out from how often that gauge reaches each level over three years of SEPA readings (matched to the guidebook’s wording, such as “needs a spate”), or from SEPA’s typical range if there is not enough history. Estimated statuses are shown with an outlined pill, such as ',
+          statusPill('runnable', 'sm', true),
+          ', instead of a solid one.',
+        ),
       ),
 
       h('h2', null, 'Level outlook'),

@@ -59,6 +59,35 @@ describe('bandBar', () => {
     expect(el.querySelector('.step-chip-next')?.textContent).toBe('Sun');
     expect(el.querySelector('.bandbar')?.classList.contains('has-forecast-2')).toBe(false);
   });
+
+  it('draws the band in force and thin step marks on manual and community bands with a ladder (#110)', () => {
+    const levels = { scrape: 0.78, low: 0.9, medium: 1.0, high: 1.3, very_high: 1.6, huge: 2.0 };
+    // Manual band whose minimum is above scrape and whose max is above very_high (capped to 1.60 m).
+    const bar = bandBar(link({ basis: 'manual', min_level: 0.95, max_level: 2.0, levels, gauge: gauge({ level: 0.85, typical_low: 0.3, typical_high: 1.8 }) }))!;
+    expect(bar.querySelectorAll('.bb-step')).toHaveLength(0);
+    expect(bar.querySelector('.step-ladder')).toBeNull();
+    const [low, run, high] = ['.bb-low', '.bb-run', '.bb-high'].map((c) => bar.querySelector(c));
+    expect(low).not.toBeNull();
+    expect(run).not.toBeNull();
+    expect(high).not.toBeNull();
+    // Marker at 0.85 m sits inside the Low zone (below 0.95 m), not inside Runnable.
+    const now = left(bar.querySelector('.bb-marker'));
+    expect(now).toBeLessThan(left(run));
+    // All 6 paddler steps appear as thin marks with their names, and the top of runnable aligns with Very high (1.60 m).
+    const marks = [...bar.querySelectorAll('.bb-step-mark')];
+    expect(marks).toHaveLength(6);
+    expect([...bar.querySelectorAll('.bb-step-name')].map((n) => n.textContent)).toEqual(['Scrape', 'Low', 'Medium', 'High', 'Very high', 'Huge']);
+    expect(left(high)).toBeCloseTo(left(marks[4]), 1);
+    expect(bar.getAttribute('aria-label')).toContain('Runnable between 0.95 m and 1.60 m.');
+    expect(bar.querySelector('.bb-key')?.textContent).toContain('Paddling band');
+
+    // Community band with max_level below very_high uses max_level as the runnable top.
+    const comm = bandBar(link({ basis: 'community', min_level: 0.9, max_level: 1.2, levels, gauge: gauge({ level: 1.1 }) }))!;
+    expect(comm.querySelectorAll('.bb-step')).toHaveLength(0);
+    expect(comm.querySelectorAll('.bb-step-mark')).toHaveLength(6);
+    expect(comm.getAttribute('aria-label')).toContain('Runnable between 0.90 m and 1.20 m.');
+    expect(left(comm.querySelector('.bb-high'))).toBeLessThan(left(comm.querySelectorAll('.bb-step-mark')[4]));
+  });
 });
 
 describe('schedule rows', () => {
