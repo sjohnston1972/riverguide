@@ -51,10 +51,11 @@ const m = vi.hoisted(() => {
     made: () => made,
     section: vi.fn(),
     history: vi.fn(),
+    rain: vi.fn(),
     weather: vi.fn(),
     offline: false,
     visible: true,
-    graphs: [] as Array<{ destroy: ReturnType<typeof vi.fn>; opts: Record<string, unknown> }>,
+    graphs: [] as Array<{ destroy: ReturnType<typeof vi.fn>; setFill: ReturnType<typeof vi.fn>; opts: Record<string, unknown> }>,
     community: null as null | { siteKey: () => string | null; onChange: () => void },
   };
 });
@@ -67,15 +68,13 @@ vi.mock('../src/client/api.ts', async (original) => ({
     sections: Object.assign(vi.fn(), { invalidate: vi.fn() }),
     reports: vi.fn(async () => ({ reports: [], band: null, progress: { reports: 0, people: 0, days: 0, need: { reports: 5, people: 3, days: 2 } }, verified: false, enabled: true })),
     history: m.history,
-    rain: vi.fn(async () => {
-      throw new Error('no rain');
-    }),
+    rain: m.rain,
     weather: m.weather,
   },
 }));
 vi.mock('../src/client/graph.ts', () => ({
   levelGraph: (_el: HTMLElement, _points: unknown, opts: Record<string, unknown>) => {
-    const g = { destroy: vi.fn(), opts };
+    const g = { destroy: vi.fn(), setFill: vi.fn(), opts };
     m.graphs.push(g);
     return g;
   },
@@ -168,6 +167,7 @@ beforeEach(() => {
   m.community = null;
   m.section.mockReset();
   m.history.mockReset().mockImplementation(async (station: string, period: string) => ({ station_no: station, period, points: [{ t: ago(60 * MIN), v: 0.7 }, { t: ago(12 * MIN), v: 0.8 }] }));
+  m.rain.mockReset().mockRejectedValue(new Error('no rain'));
   m.weather.mockReset().mockImplementation(() => new Promise(() => undefined));
   host = document.createElement('div');
   document.body.append(host);
@@ -302,6 +302,18 @@ describe('river page: redrawing without leaks (#105)', () => {
     expect(host.querySelectorAll('.gauge-board')).toHaveLength(1);
     // The old board's observer went with it.
     expect(m.observers.size).toBe(before);
+  });
+
+  it('resizes the graph in place at the one-screen breakpoint', async () => {
+    await mount(section());
+    const graph = m.graphs[0];
+    m.query(ONE_SCREEN).set(true);
+    m.query(ONE_SCREEN).set(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(graph.setFill.mock.calls).toEqual([[true], [false]]);
+    expect(graph.destroy).not.toHaveBeenCalled();
+    expect(m.history).toHaveBeenCalledTimes(1);
+    expect(m.rain).toHaveBeenCalledTimes(1);
   });
 
   it('cleans up the old layout when the phone breakpoint is crossed', async () => {

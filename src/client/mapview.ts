@@ -7,7 +7,7 @@ import { gradeLabel, STATUS_LABEL, STEP_LABEL } from './labels.ts';
 import { baseMap, L, SCOTLAND_BOUNDS } from './maplib.ts';
 
 export interface SectionsMap {
-  setSections(list: SectionSummary[]): void;
+  setSections(list: SectionSummary[], quiet?: boolean): void;
   show(): void;
   destroy(): void;
 }
@@ -39,11 +39,9 @@ export function createSectionsMap(el: HTMLElement): SectionsMap {
   const map = baseMap(el);
   map.fitBounds(SCOTLAND_BOUNDS);
   const layer = L.layerGroup().addTo(map);
-  let current: SectionSummary[] = [];
   let lastKey = '';
   let fitTimer: number | undefined;
-  // One marker per section object, reused as filters change (new data brings new objects).
-  const markers = new WeakMap<SectionSummary, L.Marker>();
+  const markers = new Map<string, { marker: L.Marker; section: SectionSummary }>();
 
   const legend = new L.Control({ position: 'bottomleft' });
   legend.onAdd = () => {
@@ -58,42 +56,80 @@ export function createSectionsMap(el: HTMLElement): SectionsMap {
   };
   legend.addTo(map);
 
-  function draw(): void {
-    layer.clearLayers();
+  function draw(current: SectionSummary[], quiet: boolean): void {
+    if (!quiet) layer.clearLayers();
+    const visible = new Set(current.filter((s) => s.lat != null && s.lon != null).map((s) => s.slug));
+    for (const [slug, { marker }] of markers) {
+      if (!visible.has(slug)) {
+        layer.removeLayer(marker);
+        markers.delete(slug);
+      }
+    }
     const pts: L.LatLngTuple[] = [];
     // Runnable on top.
     const ordered = [...current].sort((a, b) => (a.status === 'runnable' ? 1 : 0) - (b.status === 'runnable' ? 1 : 0));
     for (const s of ordered) {
       if (s.lat == null || s.lon == null) continue;
       pts.push([s.lat, s.lon]);
-      const cached = markers.get(s);
-      if (cached) {
-        cached.addTo(layer);
-        continue;
-      }
+      const cached = markers.get(s.slug);
       const approx = s.location_precision === 'approx';
       const size = approx ? 16 : 18;
+      const icon = () => L.divIcon({ className: `river-pin pin-${s.status}${approx ? ' pin-approx' : ''}`, html: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+      const label = `${s.name}: ${STATUS_LABEL[s.status]}`;
+      if (cached) {
+        const { marker, section: prev } = cached;
+        cached.section = s;
+        const open = marker.isPopupOpen() ? marker.getPopup() : undefined;
+        const autoPan = open?.options.autoPan;
+        // Moving or updating an open popup normally pans the map to make it fit.
+        if (open) open.options.autoPan = false;
+        if (s.lat !== prev.lat || s.lon !== prev.lon) marker.setLatLng([s.lat, s.lon]);
+        if (s.status !== prev.status || approx !== (prev.location_precision === 'approx')) {
+          marker.setIcon(icon());
+          marker.setZIndexOffset(s.status === 'runnable' ? 1000 : 0);
+        }
+        if (s.name !== prev.name || s.status !== prev.status) {
+          marker.options.title = marker.options.alt = label;
+          marker.getElement()?.setAttribute('title', label);
+          marker.setTooltipContent(h('span', null, label));
+        }
+        if (!layer.hasLayer(marker)) marker.addTo(layer);
+        if (open) {
+          const content = open.getElement()?.querySelector('.map-popup');
+          const updated = popup(s);
+          if (content && !content.isEqualNode(updated)) {
+            const focus = document.activeElement;
+            const selector = focus === content.firstElementChild ? '.popup-name' : focus === content.lastElementChild ? '.popup-link' : null;
+            open.update();
+            if (selector) open.getElement()?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+          }
+          open.options.autoPan = autoPan;
+        }
+        continue;
+      }
       const m = L.marker([s.lat, s.lon], {
-        icon: L.divIcon({ className: `river-pin pin-${s.status}${approx ? ' pin-approx' : ''}`, html: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
-        title: `${s.name}: ${STATUS_LABEL[s.status]}`,
-        alt: `${s.name}: ${STATUS_LABEL[s.status]}`,
+        icon: icon(),
+        title: label,
+        alt: label,
         zIndexOffset: s.status === 'runnable' ? 1000 : 0,
         riseOnHover: true,
         // Let presses on a marker reach the map, so a drag can start anywhere
         // (Leaflet markers swallow them by default); a tap still opens the popup.
         bubblingMouseEvents: true,
       });
-      m.bindPopup(() => popup(s), { maxWidth: 260 });
+      const entry = { marker: m, section: s };
+      m.bindPopup(() => popup(entry.section), { maxWidth: 260 });
       // DOM content, never an HTML string: Leaflet sets string tooltips via innerHTML.
-      m.bindTooltip(h('span', null, `${s.name}: ${STATUS_LABEL[s.status]}`), { direction: 'top', offset: [0, -10] });
+      m.bindTooltip(h('span', null, label), { direction: 'top', offset: [0, -10] });
       m.addTo(layer);
-      markers.set(s, m);
+      markers.set(s.slug, entry);
     }
     // Refit once the results settle, not on every keystroke while searching.
     const key = current.map((s) => s.slug).join(',');
     if (key !== lastKey) {
       const first = lastKey === '';
       lastKey = key;
+      if (quiet) return;
       window.clearTimeout(fitTimer);
       fitTimer = window.setTimeout(() => {
         if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 11, animate: false });
@@ -102,9 +138,8 @@ export function createSectionsMap(el: HTMLElement): SectionsMap {
   }
 
   return {
-    setSections(list) {
-      current = list;
-      draw();
+    setSections(list, quiet = false) {
+      draw(list, quiet);
     },
     show() {
       map.invalidateSize();

@@ -27,6 +27,7 @@ export interface GraphOptions {
 const RAIN_STRIP = 42;
 
 export interface LevelGraph {
+  setFill(fill: boolean): void;
   destroy(): void;
 }
 
@@ -100,9 +101,10 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
   // With rain or an outlook the graph runs on to the end of the day after tomorrow.
   const end = rain || ahead.length ? ukTime(now, 3, 0) : null;
   let plot: uPlot | null = null;
+  let fill = opts.fill;
   /** Plot height: fixed, or what the container leaves after everything else uPlot draws (the legend). */
   const plotHeight = () => {
-    if (!opts.fill) return opts.height ?? (rain ? 270 : 220);
+    if (!fill) return opts.height ?? (rain ? 270 : 220);
     const p = plot as uPlot | null;
     const extra = p ? Math.max(0, p.root.scrollHeight - p.height) : 32;
     // Anything else in the container (a note above the graph) takes its share too.
@@ -436,18 +438,23 @@ export function levelGraph(el: HTMLElement, points: LevelPoint[], opts: GraphOpt
 
   build();
   const built = plot as uPlot | null; // assigned by build()
-  if (opts.fill && built) built.setSize({ width: built.width, height: plotHeight() }); // the legend exists now
-  const ro = new ResizeObserver(() => {
+  if (fill && built) built.setSize({ width: built.width, height: plotHeight() }); // the legend exists now
+  const resize = () => {
     if (!plot) return;
     const w = Math.max(260, el.clientWidth);
-    const hgt = opts.fill ? plotHeight() : plot.height;
+    const hgt = plotHeight();
     if (Math.abs(plot.width - w) > 2 || Math.abs(plot.height - hgt) > 2) plot.setSize({ width: w, height: hgt });
-  });
+  };
+  const ro = new ResizeObserver(resize);
   ro.observe(el);
   const onTheme = () => build();
   document.addEventListener('rg:theme', onTheme);
 
   return {
+    setFill(next) {
+      fill = next;
+      resize();
+    },
     destroy() {
       ro.disconnect();
       document.removeEventListener('rg:theme', onTheme);

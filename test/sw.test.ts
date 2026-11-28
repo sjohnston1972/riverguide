@@ -109,10 +109,45 @@ function createSwHarness(fetchImpl: (input: RequestInfo | URL, init?: RequestIni
     return res;
   }
 
-  return { stores, openCache, dispatchFetch };
+  async function install(): Promise<void> {
+    const waited: Promise<unknown>[] = [];
+    for (const fn of listeners.get('install') ?? []) fn({ waitUntil: (p: Promise<unknown>) => waited.push(p) });
+    await Promise.all(waited);
+  }
+
+  return { stores, openCache, dispatchFetch, install };
 }
 
 describe('service worker', () => {
+  it('opens a first-time visit to a lazy page offline after installation and after a new shell', async () => {
+    let online = true;
+    let version = 'one';
+    const sw = createSwHarness(async (input) => {
+      if (!online) throw new Error('offline');
+      const { pathname } = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, ORIGIN);
+      if (pathname === '/' || pathname === '/about') {
+        return new Response(`<meta name="rg-offline-assets" content="/assets/page-${version}.js /assets/page-${version}.css"><script src="/assets/main.js"></script>`, {
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+      return new Response(pathname);
+    });
+
+    await sw.install();
+    online = false;
+    expect(await (await sw.dispatchFetch('/river/test', { mode: 'navigate' }))?.text()).toContain('page-one.js');
+    expect(await (await sw.dispatchFetch('/assets/main.js'))?.text()).toBe('/assets/main.js');
+    expect(await (await sw.dispatchFetch('/assets/page-one.js'))?.text()).toBe('/assets/page-one.js');
+    expect(await (await sw.dispatchFetch('/assets/page-one.css'))?.text()).toBe('/assets/page-one.css');
+
+    online = true;
+    version = 'two';
+    await sw.dispatchFetch('/about', { mode: 'navigate' });
+    online = false;
+    expect(await (await sw.dispatchFetch('/releases', { mode: 'navigate' }))?.text()).toContain('page-two.js');
+    expect(await (await sw.dispatchFetch('/assets/page-two.js'))?.text()).toBe('/assets/page-two.js');
+  });
+
   it('never caches text/html under /assets/', async () => {
     let calls = 0;
     const sw = createSwHarness(async () => {

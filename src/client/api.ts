@@ -86,6 +86,25 @@ function cached<T>(ttlMs: number, load: () => Promise<T>): ((force?: boolean) =>
 
 const detailCache = new Map<string, Cached<SectionDetail>>();
 
+const GRAPH_TTL_MS = 60_000;
+const GRAPH_CACHE_MAX = 30;
+const historyCache = new Map<string, { at: number; value: LevelHistory }>();
+const rainCache = new Map<string, { at: number; value: RainSeries }>();
+
+// Store successful results only so a page's abort signal never cancels another caller's request.
+async function graphData<T>(cache: Map<string, { at: number; value: T }>, url: string, signal?: AbortSignal, save = (_value: T) => true): Promise<T> {
+  signal?.throwIfAborted();
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < GRAPH_TTL_MS) return hit.value;
+  const value = await getJson<T>(url, signal);
+  if (save(value)) {
+    cache.delete(url);
+    cache.set(url, { at: Date.now(), value });
+    if (cache.size > GRAPH_CACHE_MAX) cache.delete(cache.keys().next().value!);
+  }
+  return value;
+}
+
 export const api = {
   config: cached<PublicConfig>(Infinity, () => getJson('/api/config')),
   // The list page refreshes itself every few minutes; anything that changes a status invalidates this.
@@ -103,10 +122,10 @@ export const api = {
   },
 
   history(stationNo: string, period: string, signal?: AbortSignal): Promise<LevelHistory> {
-    return getJson(`/api/gauges/${encodeURIComponent(stationNo)}/history?period=${encodeURIComponent(period)}`, signal);
+    return graphData(historyCache, `/api/gauges/${encodeURIComponent(stationNo)}/history?period=${encodeURIComponent(period)}`, signal, (h) => !h.unavailable);
   },
   rain(stationNo: string, period: string, signal?: AbortSignal): Promise<RainSeries> {
-    return getJson(`/api/gauges/${encodeURIComponent(stationNo)}/rain?period=${encodeURIComponent(period)}`, signal);
+    return graphData(rainCache, `/api/gauges/${encodeURIComponent(stationNo)}/rain?period=${encodeURIComponent(period)}`, signal);
   },
 
   reports(slug: string, signal?: AbortSignal): Promise<CommunityReports> {

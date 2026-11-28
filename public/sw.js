@@ -19,6 +19,29 @@ const STATIC_MAX = 60;
 const isHtml = (res) => /^text\/html\b/i.test(res.headers.get('content-type') || '');
 const isFileLike = (pathname) => /\/[^/]+\.[a-z0-9]+$/i.test(pathname);
 
+async function saveBuildAssets(html) {
+  const direct = [...html.matchAll(/(?:src|href)="(\/(?:(?:assets|fonts)\/[^"]+|theme-init\.js))"/g)].map((m) => m[1]);
+  const lazy = html.match(/<meta name="rg-offline-assets" content="([^"]*)"/)?.[1].split(' ') ?? [];
+  const assets = new Set([...direct, ...lazy.filter((path) => /^\/assets\/[\w.-]+\.(?:js|css)$/.test(path))]);
+  const statics = await caches.open(STATIC);
+  await Promise.all([...assets].map(async (path) => {
+    try {
+      if (await statics.match(path)) return;
+      const res = await fetch(path);
+      if (res.ok && !isHtml(res)) await statics.put(path, res);
+    } catch {
+      // Try again the next time the shell is fetched.
+    }
+  }));
+  await trimBuildAssets(statics, assets);
+}
+
+async function trimBuildAssets(cache, keep = new Set()) {
+  const assetKeys = (await cache.keys()).filter((k) => new URL(k.url).pathname.startsWith('/assets/'));
+  const older = assetKeys.filter((k) => !keep.has(new URL(k.url).pathname));
+  for (const old of older.slice(0, Math.max(0, assetKeys.length - STATIC_MAX))) await cache.delete(old);
+}
+
 // Save the app shell, the build files it loads, and the section list on install, so a single
 // visit is enough to open the app later with no signal (the first page load happens before
 // this worker is in control, so nothing from it was saved).
@@ -30,15 +53,7 @@ self.addEventListener('install', (event) => {
         if (!shell.ok || !isHtml(shell)) return;
         const html = await shell.clone().text();
         await (await caches.open(PAGES)).put('/', shell);
-        const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/(?:(?:assets|fonts)\/[^"]+|theme-init\.js))"/g)].map((m) => m[1]))];
-        const statics = await caches.open(STATIC);
-        await Promise.all(
-          assets.map((a) =>
-            fetch(a)
-              .then((r) => (r.ok && !isHtml(r) ? statics.put(a, r) : undefined))
-              .catch(() => undefined),
-          ),
-        );
+        await saveBuildAssets(html);
         const api = await caches.open(API);
         await Promise.all(
           ['/api/sections', '/api/config'].map((u) =>
@@ -72,10 +87,13 @@ const offline = (res) => {
 };
 
 /** Network first, falling back to the saved copy on failure, 5xx, or after NETWORK_WAIT_MS. */
-async function networkFirst(event, cacheName, key, shouldCache) {
+async function networkFirst(event, cacheName, key, shouldCache, onSave) {
   const cache = await caches.open(cacheName);
   const network = fetch(event.request).then(async (res) => {
-    if (res.ok && (!shouldCache || shouldCache(res))) await cache.put(key, res.clone());
+    if (res.ok && (!shouldCache || shouldCache(res))) {
+      if (onSave) event.waitUntil(onSave(res.clone()).catch(() => undefined));
+      await cache.put(key, res.clone());
+    }
     return res;
   });
   event.waitUntil(network.catch(() => undefined)); // keep refreshing the saved copy even after a fallback
@@ -104,8 +122,7 @@ async function cacheFirst(request) {
   if (res.ok && !isHtml(res)) {
     await cache.put(request, res.clone());
     if (new URL(request.url).pathname.startsWith('/assets/')) {
-      const assetKeys = (await cache.keys()).filter((k) => new URL(k.url).pathname.startsWith('/assets/'));
-      for (const old of assetKeys.slice(0, Math.max(0, assetKeys.length - STATIC_MAX))) await cache.delete(old);
+      await trimBuildAssets(cache);
     }
   }
   return res;
@@ -120,7 +137,8 @@ self.addEventListener('fetch', (event) => {
   // Every app page is the same shell, so one saved copy serves any URL. Skip /api/ and direct files.
   if (req.mode === 'navigate') {
     if (url.pathname.startsWith('/api/') || isFileLike(url.pathname)) return;
-    return event.respondWith(networkFirst(event, PAGES, '/', isHtml));
+    // A deployment can ship new chunks without changing this worker.
+    return event.respondWith(networkFirst(event, PAGES, '/', isHtml, async (res) => saveBuildAssets(await res.text())));
   }
   if (url.pathname === '/api/sections' || url.pathname === '/api/config' || /^\/api\/sections\/[a-z0-9-]+$/i.test(url.pathname)) {
     return event.respondWith(networkFirst(event, API, url.pathname, (res) => !isHtml(res)));
