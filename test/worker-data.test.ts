@@ -1,6 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import type { BandBasis, Confidence, Gauge, Relation, SectionGaugeLink, SectionStatus } from '../src/shared/types.ts';
-import { headline, toGauge, toLink } from '../src/worker/data.ts';
+import { getSection, headline, listSections, toGauge, toLink } from '../src/worker/data.ts';
+import { sqliteD1 } from './sqlite-d1.ts';
+
+it('flags fresh, above-typical headline readings only when the effective band has no upper limit', async () => {
+  const { sql, ...fake } = await sqliteD1();
+  const db = fake as unknown as D1Database;
+  sql.exec(`
+    INSERT INTO sections (slug, name, river, region, grade_text, ukrgb_url)
+    VALUES ('test', 'Test', 'Test', 'Test', '3', 'https://example.com');
+    INSERT INTO gauges (station_no, name, lat, lon, ts_id, level, level_at, typical_low, typical_high)
+    VALUES ('1', 'Test gauge', 57, -5, 't1', 2, '${new Date().toISOString()}', 0.2, 1.5);
+    INSERT INTO section_gauges (slug, station_no, relation, basis, confidence, reason, min_level)
+    VALUES ('test', '1', 'on-section', 'duration', 'high', 'test', 0.5);
+  `);
+  const summary = async () => (await listSections(db))[0];
+  expect(await summary()).toMatchObject({ status: 'runnable', very_high_for_gauge: true });
+  expect((await getSection(db, 'test'))?.detail.very_high_for_gauge).toBe(true);
+  sql.exec("UPDATE section_gauges SET levels = '{\"very_high\": 3}'");
+  expect((await summary()).very_high_for_gauge).toBeUndefined();
+  sql.exec('UPDATE section_gauges SET levels = NULL; UPDATE gauges SET level = 1.5;');
+  expect((await summary()).very_high_for_gauge).toBeUndefined();
+  sql.exec("UPDATE gauges SET level = 2, level_at = '2000-01-01T00:00:00Z'");
+  expect(await summary()).toMatchObject({ status: 'unknown' });
+  expect((await summary()).very_high_for_gauge).toBeUndefined();
+});
 
 const link = (station_no: string, basis: BandBasis, confidence: Confidence, relation: Relation, status: SectionStatus, banded = true): SectionGaugeLink =>
   ({

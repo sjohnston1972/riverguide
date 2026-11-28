@@ -9,6 +9,10 @@ export function statusPill(status: SectionStatus, size: 'sm' | 'lg' = 'sm'): HTM
   return h('span', { class: `pill pill-${status} pill-${size}` }, h('span', { class: 'pill-dot', 'aria-hidden': 'true' }), STATUS_LABEL[status]);
 }
 
+export function veryHighForGaugeTag(s: Pick<SectionSummary, 'very_high_for_gauge' | 'stale'>): HTMLElement | null {
+  return s.very_high_for_gauge && !s.stale ? h('span', { class: 'very-high-for-gauge' }, 'Very high for this gauge') : null;
+}
+
 export function estimateMark(basis: StatusBasis, confidence: Confidence | null = null): HTMLElement | null {
   if (basis === 'community') {
     const tip = confidence ? `${COMMUNITY_TOOLTIP} (${confidence} confidence)` : COMMUNITY_TOOLTIP;

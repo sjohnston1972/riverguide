@@ -5,7 +5,7 @@ import { ApiError, api, sectionOffline } from '../api.ts';
 import { bandBar } from '../bandbar.ts';
 import { communityPanel } from '../community.ts';
 import { rainBetween } from '../rainlayer.ts';
-import { errorBox, levelWithTrend, skeletonLines, statusPill, tomorrowTag } from '../components.ts';
+import { errorBox, levelWithTrend, skeletonLines, statusPill, tomorrowTag, veryHighForGaugeTag } from '../components.ts';
 import { gaugeBoard } from '../gaugeboard.ts';
 import { append, clear, h, icon } from '../dom.ts';
 import { favButton, setFavouriteName } from '../favourites.ts';
@@ -86,6 +86,12 @@ interface NowCard {
   graph: HTMLElement | null;
   keep(): { station: string | null; period: string };
   destroy(): void;
+}
+
+function noUpperLimit(d: SectionDetail, className: string): HTMLElement | null {
+  return d.min_level != null && d.max_level == null
+    ? h('p', { class: className }, 'No upper limit is known for this section.')
+    : null;
 }
 
 export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): Page {
@@ -300,8 +306,9 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
       h(
         'div',
         { class: 'hero-top' },
-        h('div', { class: 'hero-pills' }, statusPill(d.status), step ? h('span', { class: `step-tag s-${step}` }, STEP_LABEL[step]) : null, tomorrowTag(d)),
+        h('div', { class: 'hero-pills' }, statusPill(d.status), veryHighForGaugeTag(d), step ? h('span', { class: `step-tag s-${step}` }, STEP_LABEL[step]) : null, tomorrowTag(d)),
         basis ? h('p', { class: 'hero-basis' }, basis) : null,
+        noUpperLimit(d, 'hero-basis'),
         d.release_today ? h('p', { class: 'release-today' }, d.tide_ebbs || d.slug === 'falls-of-lora-tidal-rapid' ? 'Working ebb today.' : 'Scheduled release today.') : null,
       ),
       h('div', { class: 'hero-actions' }, askBtn),
@@ -454,7 +461,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
     // The pills and the Scale panel show the reading: they are drawn again, with the now card, when it changes.
     let top = scope();
     my.add(() => top.end());
-    const topPills = (d: SectionDetail) => [statusPill(d.status), d.step ? h('span', { class: `step-tag s-${d.step}` }, STEP_LABEL[d.step]) : null, tomorrowTag(d)];
+    const topPills = (d: SectionDetail) => [statusPill(d.status), veryHighForGaugeTag(d), d.step ? h('span', { class: `step-tag s-${d.step}` }, STEP_LABEL[d.step]) : null, tomorrowTag(d)];
     const scaleBody = (d: SectionDetail): Array<Node | null> => {
       const headline = d.links.find((l) => l.station_no === d.station_no) ?? null;
       const g = headline?.gauge ?? null;
@@ -471,7 +478,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
         : null;
       const board = headline ? gaugeBoard(headline, (cleanup) => top.add(cleanup)) : null;
       return board
-        ? [reading, board]
+        ? [reading, board, noUpperLimit(d, 'muted')]
         : [reading, h('p', { class: 'muted' }, d.links.length ? 'No paddling band or typical range for this gauge yet.' : 'No SEPA gauge is linked to this section. Check the guidebook for level advice.')];
     };
 

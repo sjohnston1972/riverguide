@@ -138,6 +138,8 @@ export interface SectionSummary {
   /** The headline thresholds (the runnable band), when set. */
   min_level: number | null;
   max_level: number | null;
+  /** A fresh headline reading above its typical range on a band with no upper limit. */
+  very_high_for_gauge?: boolean;
   /** Tomorrow's predicted peak and likely range at the headline gauge (model outlook only). */
   tomorrow: LevelRange | null;
   tomorrow_date?: string;

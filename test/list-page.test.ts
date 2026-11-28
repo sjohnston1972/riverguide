@@ -125,11 +125,13 @@ describe('river list', () => {
   });
 
   it('ages the levels it still shows when a refresh fails', async () => {
-    await mount([summary({ level_at: ago(170 * MIN) })]);
+    await mount([summary({ level_at: ago(170 * MIN), max_level: null, very_high_for_gauge: true })]);
     expect(host.querySelector('.river-row .pill')?.textContent).toBe('Runnable');
+    expect(host.querySelector('.river-row .pill + .very-high-for-gauge')?.textContent).toBe('Very high for this gauge');
     m.sections.mockRejectedValue(new Error('offline'));
     await vi.advanceTimersByTimeAsync(15 * MIN);
     expect(host.querySelector('.river-row .pill')?.textContent).toBe('Unknown');
+    expect(host.querySelector('.very-high-for-gauge')).toBeNull();
   });
 
   it('keeps the focused link when a quiet refresh changes the sort order', async () => {
@@ -169,20 +171,22 @@ describe('river list', () => {
     const add = vi.spyOn(L.Marker.prototype, 'addTo');
     const map = createSectionsMap(host);
     try {
-      const section = summary({ lat: 56, lon: -4 });
+      const section = summary({ lat: 56, lon: -4, max_level: null, very_high_for_gauge: true });
       map.setSections([section]);
       await vi.advanceTimersByTimeAsync(0);
       const marker = add.mock.contexts[0] as L.Marker;
       marker.openPopup();
+      expect(host.querySelector('.popup-status .pill + .very-high-for-gauge')?.textContent).toBe('Very high for this gauge');
       const pin = marker.getElement();
       fit.mockClear();
-      map.setSections([{ ...section, status: 'high', level: 1.6 }, summary({ slug: 'other', lat: 57, lon: -4 })], true);
+      map.setSections([{ ...section, status: 'high', level: 1.6, max_level: 1.5, very_high_for_gauge: undefined }, summary({ slug: 'other', lat: 57, lon: -4 })], true);
       await vi.advanceTimersByTimeAsync(500);
       expect(fit).not.toHaveBeenCalled();
       expect(marker.getElement()).toBe(pin);
       expect(pin?.classList.contains('pin-high')).toBe(true);
       expect(marker.isPopupOpen()).toBe(true);
       expect(host.querySelector('.popup-status .pill')?.textContent).toBe('High');
+      expect(host.querySelector('.popup-status .very-high-for-gauge')).toBeNull();
     } finally {
       map.destroy();
       add.mockRestore();

@@ -181,6 +181,17 @@ afterEach(() => {
 });
 
 describe('river page: keeping up to date (#69)', () => {
+  it.each([false, true])('shows the caution and the open band description (phone: %s)', async (phone) => {
+    m.query(PHONE).matches = phone;
+    const d = section({ level: 2 });
+    d.max_level = d.links[0].max_level = null;
+    d.very_high_for_gauge = true;
+    await mount(d);
+    expect(text('.hero-pills .pill')).toBe('Runnable');
+    expect(text('.hero-pills .pill + .very-high-for-gauge')).toBe('Very high for this gauge');
+    expect(host.textContent).toContain('No upper limit is known for this section.');
+  });
+
   it('fetches the section again when the page is looked at again, and shows the new reading', async () => {
     await mount(section());
     expect(text('.hero-reading .lvl-num')).toBe('0.80 m');

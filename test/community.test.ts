@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type CalibrationPoint, deriveBand, levelAt, secondPersonLevel, splitLevel, type Verdict } from '../src/shared/community.ts';
+import { type CalibrationPoint, deriveBand, levelAt, reportLevelRange, secondPersonLevel, splitLevel, type Verdict } from '../src/shared/community.ts';
 
 let n = 0;
 const p = (level: number, verdict: Verdict, opts: Partial<CalibrationPoint> = {}): CalibrationPoint => ({
@@ -26,6 +26,24 @@ describe('splitLevel', () => {
 });
 
 describe('deriveBand', () => {
+  it('uses the conservative end of the window on both sides of each split', () => {
+    const points = [
+      p(0.6, 'too_low', { level_min: 0.4, level_max: 0.8 }),
+      p(0.7, 'too_low', { level_min: 0.5, level_max: 0.9 }),
+      p(0.9, 'scrapy', { level_min: 0.8, level_max: 1.1 }),
+      p(1.2, 'good', { level_min: 1.0, level_max: 1.3 }),
+      p(1.4, 'pushy', { level_min: 1.2, level_max: 1.5 }),
+      p(1.6, 'too_high', { level_min: 1.5, level_max: 1.8 }),
+      p(1.7, 'too_high', { level_min: 1.6, level_max: 1.9 }),
+    ];
+    expect(deriveBand(points, { min: null, max: null })).toMatchObject({ min_level: 0.8, max_level: 1.5 });
+  });
+
+  it('uses the full runnable window when widening an estimated band', () => {
+    const points = [0.5, 0.6, 1, 1.8, 1.9].map((level) =>
+      p(level, 'good', { level_min: level - 0.25, level_max: level + 0.25 }));
+    expect(deriveBand(points, est)).toMatchObject({ min_level: 0.8, max_level: 1.6 });
+  });
   it('needs 5 reports from 3 people on 2 days', () => {
     const few = [p(0.9, 'good'), p(1.0, 'good'), p(0.5, 'too_low'), p(0.6, 'too_low')];
     expect(deriveBand(few, est)).toBeNull();
@@ -86,6 +104,15 @@ describe('levelAt', () => {
     expect(levelAt(pts, Date.parse('2026-10-06T10:40:00Z'))).toBe(0.9);
     expect(levelAt(pts, Date.parse('2026-10-06T11:45:00Z'))).toBeNull();
   });
+});
+
+it('uses UK slot hours in summer and excludes readings later than submission', () => {
+  const time = (hhmm: string) => `2026-07-06T${hhmm}:00Z`;
+  const points = [['08:45', 9], ['09:00', 1], ['10:00', 2], ['10:15', 3], ['10:30', 8], ['11:00', 9]]
+    .map(([hour, v]) => ({ t: time(String(hour)), v: Number(v) }));
+  expect(reportLevelRange(points, Date.parse(time('10:00')), Date.parse(time('10:15')))).toEqual({ min: 1, max: 3 });
+  expect(reportLevelRange(points, Date.parse(time('10:25')), Date.parse(time('10:26')))).toEqual({ min: 2, max: 3 });
+  expect(reportLevelRange(points, Date.parse(time('10:00')), Date.parse(time('12:00')))).toEqual({ min: 1, max: 8 });
 });
 
 describe('secondPersonLevel', () => {
