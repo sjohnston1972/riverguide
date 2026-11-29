@@ -7,8 +7,9 @@
   "routes": [{ "pattern": "riverguide.clydeford.net", "custom_domain": true }],
   "workers_dev": true,
   "assets": {
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/river/*"]
   },
   "d1_databases": [
     {

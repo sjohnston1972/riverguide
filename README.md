@@ -22,9 +22,10 @@ It is honest about uncertainty: every band says where it came from (set manually
 
 ```
 Browser (Vite, vanilla TS, Leaflet, uPlot; service worker for offline)
-   │  /api/*                           static assets (SPA)
+   │  /api/*, /river/*                 static assets (SPA)
    ▼
 Cloudflare Worker (Hono) ── D1 "riverguide"
+   │   ├─ /river/:slug     the app shell with that river's link preview (title, description, Open Graph)
    │   ├─ Cron */15        one bulk SEPA KiWIS pass: levels, SEPA trends, hourly rain → outlooks; purges its data centre's list cache
    │   ├─ Cron 03:07       gauge metadata and typical ranges, dam release schedule, prune chat usage
    │   ├─ Cron 07:22 UK    outlook learning: snapshot, check against SEPA daily peaks, re-learn corrections

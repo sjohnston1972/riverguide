@@ -57,14 +57,29 @@ export function startBackGuard(): void {
   for (const type of ['touchend', 'click', 'keydown'] as const) window.addEventListener(type, onGesture, { capture: true, passive: true });
 
   let wasGuard = false;
+  /** The address of the entry being shown, kept up to date as filters rewrite it. */
+  let shown = location.href;
+  // Registered before the router's listener (main.ts starts this first), so this runs first.
   window.addEventListener('popstate', () => {
-    if (state().rgBase && wasGuard) showToast('Swipe back again to close River Guide');
+    if (state().rgBase && wasGuard) {
+      // Back from the guard is meant to stay put: the base entry still has the address from when the
+      // guard was added, so bring it up to date (filters changed since) before the router reads it.
+      if (location.href !== shown) replace(state(), '', shown);
+      showToast('Swipe back again to close River Guide');
+    }
     wasGuard = !!state().rgGuard;
+    shown = location.href;
   });
   // The router pushes plain entries; the guard is the only one marked.
   const push = history.pushState.bind(history);
+  const replace = history.replaceState.bind(history);
   history.pushState = (data, unused, url) => {
     push(data, unused, url);
     wasGuard = !!(data as GuardState | null)?.rgGuard;
+    shown = location.href;
+  };
+  history.replaceState = (data, unused, url) => {
+    replace(data, unused, url);
+    shown = location.href;
   };
 }

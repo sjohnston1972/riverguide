@@ -13,6 +13,7 @@ import { lastListHref } from '../filters.ts';
 import { detailNow } from '../freshness.ts';
 import type { LevelGraph } from '../graph.ts';
 import { ICONS } from '../icons.ts';
+import { goBackTo } from '../router.ts';
 import {
   basisWording,
   clockDate,
@@ -94,6 +95,13 @@ function noUpperLimit(d: SectionDetail, className: string): HTMLElement | null {
     : null;
 }
 
+
+/** "All rivers": when the list (or map) is the page behind this one, go Back to it as it was left, scroll included. It is the list last seen, which is where the link points. */
+function backToList(e: MouseEvent): void {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (goBackTo((r) => r.name === 'list' || r.name === 'map')) e.preventDefault();
+}
+
 export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): Page {
   const cleanups: (() => void)[] = [];
   let destroyed = false;
@@ -105,7 +113,7 @@ export function mountRiver(container: HTMLElement, slug: string, ctx: AppCtx): P
   const head = h(
     'header',
     { class: 'river-head' },
-    h('a', { class: 'back-link', href: lastListHref() }, icon(ICONS.back), 'All rivers'),
+    h('a', { class: 'back-link', href: lastListHref(), onclick: backToList }, icon(ICONS.back), 'All rivers'),
     h('div', { class: 'title-row' }, title, star),
   );
   // Shown when the page is the copy saved on this phone (public/sw.js).

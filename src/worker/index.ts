@@ -27,6 +27,7 @@ import { refreshFreshets } from './freshets.ts';
 import { loraOverview, releasesOverview } from './schedules.ts';
 import { configureSepa } from './sepa-auth.ts';
 import { getRainSeries, getWeather } from './weather.ts';
+import { riverPreview, withPreview } from './share.ts';
 
 type HonoEnv = { Bindings: AppEnv };
 const app = new Hono<HonoEnv>();
@@ -218,6 +219,25 @@ registerCommunityRoutes(app);
 registerFeedbackRoutes(app);
 
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
+
+// River pages (run_worker_first in wrangler.jsonc): the app shell with the river's own link preview.
+// Any trouble finding the river just sends the shell as it is; the app shows its own "not found".
+app.get('/river/*', async (c) => {
+  const shell = await c.env.ASSETS.fetch(new Request(new URL('/', c.req.url)));
+  const slug = /^\/river\/([a-z0-9-]{1,120})\/?$/i.exec(c.req.path)?.[1]?.toLowerCase();
+  if (!shell.ok || !slug) return shell;
+  const preview = await riverPreview(c.env.DB, slug, new URL(c.req.url).origin).catch((e) => {
+    console.error('river preview failed', e);
+    return null;
+  });
+  if (!preview) return shell;
+  const headers = new Headers(shell.headers);
+  // The body differs from index.html's, so its validators don't apply.
+  headers.delete('etag');
+  headers.delete('last-modified');
+  headers.delete('content-length');
+  return new Response(withPreview(await shell.text(), preview), { status: 200, headers });
+});
 
 /** The daily outlook snapshot, check and re-learn (learning.ts): 07:22 UK time, whether BST or GMT. */
 const LEARNING_CRON = '22 6,7 * * *';

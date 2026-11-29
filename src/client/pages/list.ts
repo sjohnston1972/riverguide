@@ -37,6 +37,8 @@ const favDefault = () => favourites().size > 0;
 export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Page {
   let filters: Filters = filtersFromQuery(route.search, favDefault());
   let view: View = route.name === 'map' ? 'map' : 'list';
+  /** Where each view was scrolled to when the other was last shown. */
+  const viewScroll: Record<View, number> = { list: 0, map: 0 };
   let sections: SectionSummary[] | null = null;
   let loadError: string | null = null;
   /** A background refresh failed: the list still shows the last levels, and says so. */
@@ -423,9 +425,13 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     update(r: Route) {
       if (r.name !== 'list' && r.name !== 'map') return false;
       filters = filtersFromQuery(r.search, favDefault());
+      const was = view;
       view = r.name === 'map' ? 'map' : 'list';
+      // Each view keeps its own place: back to the list lands where it was left, not where the map was.
+      if (view !== was) viewScroll[was] = window.scrollY;
       syncControls();
       renderResults();
+      if (view !== was) window.scrollTo(0, viewScroll[view]);
       return true;
     },
     destroy() {

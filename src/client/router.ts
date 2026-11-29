@@ -37,9 +37,25 @@ export function savedScroll(): number | null {
 export function navigate(url: string, opts: { replace?: boolean } = {}): void {
   // Remember the scroll position of the page being left, for Back.
   history.replaceState({ ...(history.state ?? {}), scrollY: window.scrollY }, '');
+  // A new entry remembers the page it was opened from, so a link back to that page can go Back instead.
+  const from = location.pathname + location.search;
   if (opts.replace) history.replaceState(null, '', url);
-  else history.pushState(null, '', url);
+  else history.pushState({ back: from }, '', url);
   listener?.(currentRoute(), { pop: false });
+}
+
+/**
+ * For a link back to the page this one was opened from ("All rivers"): when the page behind this one
+ * is a match, go Back to it, so it comes back as it was left, scroll position included, instead of
+ * piling a new copy on the history. False otherwise, for the link to navigate as usual.
+ */
+export function goBackTo(match: (route: Route) => boolean): boolean {
+  const back = (history.state as { back?: unknown } | null)?.back;
+  if (typeof back !== 'string') return false;
+  const url = new URL(back, location.origin);
+  if (!match(matchRoute(url.pathname, url.search))) return false;
+  history.back();
+  return true;
 }
 
 /** Update the URL (e.g. filter state) without re-rendering. */

@@ -288,3 +288,29 @@ describe('river list', () => {
     }
   });
 });
+
+describe('switching between List and Map', () => {
+  it('brings the list back where it was left, and the map where it was', async () => {
+    m.createSectionsMap.mockResolvedValue({ update: () => undefined, destroy: () => undefined, invalidate: () => undefined });
+    await mount([summary()]);
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const at = (y: number) => Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+    try {
+      at(1200);
+      page!.update!({ name: 'map', search: '' });
+      expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+      at(80);
+      page!.update!({ name: 'list', search: '' });
+      expect(scrollTo).toHaveBeenLastCalledWith(0, 1200);
+      page!.update!({ name: 'map', search: '' });
+      expect(scrollTo).toHaveBeenLastCalledWith(0, 80);
+      // A filter change within a view leaves the scroll alone.
+      scrollTo.mockClear();
+      page!.update!({ name: 'map', search: '?region=West+Highlands' });
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      scrollTo.mockRestore();
+      Reflect.deleteProperty(window, 'scrollY');
+    }
+  });
+});
