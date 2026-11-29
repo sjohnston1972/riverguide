@@ -108,8 +108,8 @@ Trend (rising, falling, steady) is SEPA's own indicator for the gauge when it is
 Each morning at 07:22 UK time (`src/worker/learning.ts`, method in `src/shared/learning.ts`):
 
 1. **Snapshot** every gauge's outlook (the raw model prediction, its inputs and what the site showed) into `outlook_snapshots`.
-2. **Check** earlier snapshots against the daily peaks SEPA has since published (a day's peak appears 1–2 days later).
-3. **Re-learn**, per gauge and separately for tomorrow and the day after, over the last 90 checked days: a bias correction (a shrunk median of the errors, tested prequentially) and a scale for the likely range (by interval score, aiming for about 80% of peaks inside it). Corrections switch on only after 20 checked days to train on and 10 more to test, and only when they beat the uncorrected model by a margin. A gauge whose outlook does worse than "the peak stays where it is" is demoted to a direction only, and is promoted again once it recovers.
+2. **Check** earlier snapshots against the daily peaks SEPA has since published (at 07:22 the newest is from two days before), noting the day each peak was first known (`actual_t1_known`, `actual_t2_known`).
+3. **Re-learn**, per gauge and separately for tomorrow and the day after, over the last 90 checked days: a bias correction (a shrunk median of the errors) and a scale for the likely range (by interval score, aiming for about 80% of peaks inside it, scored as shown: clamped at the floor). Both are tested prequentially: each day is replayed with only the peaks known that morning. Corrections switch on only after 10 days that each had 20 known peaks to learn from, and only when they beat the uncorrected model by a margin. Each horizon's live skill against "the peak stays where it is" is judged on the predictions as they would have been shown: a tomorrow that does worse demotes the gauge to a direction only; a day after that does worse drops just that figure. Either is restored once it recovers.
 
 Corrections are stored in `gauges.learned` and applied on the next poll. With daily snapshots, the first corrections can appear about five weeks after a gauge starts being checked.
 

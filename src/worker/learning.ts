@@ -16,6 +16,11 @@ const SEPA_BATCH = 150;
 const WRITE_BATCH = 100;
 /** Snapshots still missing a peak are rechecked for this many days (SEPA publishes a day's peak 1-2 days later). */
 const CHECK_DAYS = 8;
+/**
+ * Days after the day a peak belongs to that it is first known here, for snapshots checked before that
+ * was recorded: at 07:22 the newest daily peak SEPA has published is the one from two days before.
+ */
+export const PEAK_KNOWN_AFTER_DAYS = 2;
 
 /** A UK date (YYYY-MM-DD) moved by whole days. */
 export function addDays(day: string, n: number): string {
@@ -145,7 +150,7 @@ export function newPeaks(row: PendingRow, peaks: Map<string, number>): [number |
   return d0 === row.actual_d0 && t1 === row.actual_t1 && t2 === row.actual_t2 ? null : [d0, t1, t2];
 }
 
-/** Fill in the daily peaks SEPA has published for recent snapshots. */
+/** Fill in the daily peaks SEPA has published for recent snapshots, noting the day each was first known. */
 export async function checkSnapshots(db: D1Database, now: Date): Promise<number> {
   const { results: pending } = await db
     .prepare(
@@ -167,12 +172,20 @@ export async function checkSnapshots(db: D1Database, now: Date): Promise<number>
       if (station) peaks.set(station, new Map(s.points.map(([t, v]) => [t.slice(0, 10), v])));
     }
   }
+  const today = ukToday(now);
   const stmts: D1PreparedStatement[] = [];
   for (const row of pending) {
     const fill = newPeaks(row, peaks.get(row.station_no) ?? new Map());
     if (fill) {
       stmts.push(
-        db.prepare('UPDATE outlook_snapshots SET actual_d0 = ?, actual_t1 = ?, actual_t2 = ? WHERE station_no = ? AND issued_day = ?').bind(...fill, row.station_no, row.issued_day),
+        db
+          .prepare(
+            `UPDATE outlook_snapshots SET actual_d0 = ?1, actual_t1 = ?2, actual_t2 = ?3,
+               actual_t1_known = COALESCE(actual_t1_known, CASE WHEN ?2 IS NOT NULL THEN ?6 END),
+               actual_t2_known = COALESCE(actual_t2_known, CASE WHEN ?3 IS NOT NULL THEN ?6 END)
+             WHERE station_no = ?4 AND issued_day = ?5`,
+          )
+          .bind(...fill, row.station_no, row.issued_day, today),
       );
     }
   }
@@ -182,6 +195,9 @@ export async function checkSnapshots(db: D1Database, now: Date): Promise<number>
 
 interface CheckedRow {
   station_no: string;
+  issued_day: string;
+  t1_known: string;
+  t2_known: string;
   level_now: number;
   t1: number;
   t1_lo: number;
@@ -207,23 +223,38 @@ export async function relearn(db: D1Database, now: Date): Promise<number> {
   const [{ results: rows }, { results: current }] = await Promise.all([
     db
       .prepare(
-        `SELECT station_no, level_now, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, actual_t1, actual_t2 FROM outlook_snapshots
-         WHERE issued_day >= ? AND method = ? AND t1 IS NOT NULL AND (actual_t1 IS NOT NULL OR actual_t2 IS NOT NULL) ORDER BY issued_day`,
+        `SELECT station_no, issued_day, level_now, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, actual_t1, actual_t2,
+                COALESCE(actual_t1_known, date(issued_day, '+' || (1 + ?3) || ' days')) AS t1_known,
+                COALESCE(actual_t2_known, date(issued_day, '+' || (2 + ?3) || ' days')) AS t2_known
+         FROM outlook_snapshots
+         WHERE issued_day >= ?1 AND method = ?2 AND t1 IS NOT NULL AND (actual_t1 IS NOT NULL OR actual_t2 IS NOT NULL) ORDER BY issued_day`,
       )
-      .bind(since, OUTLOOK_METHOD)
+      .bind(since, OUTLOOK_METHOD, PEAK_KNOWN_AFTER_DAYS)
       .all<CheckedRow>(),
-    db.prepare('SELECT station_no, learned FROM gauges WHERE learned IS NOT NULL').all<{ station_no: string; learned: string }>(),
+    // The lowest modelled level: shown ranges are clamped at it (computeOutlook), so they are scored that way.
+    db
+      .prepare(
+        `SELECT station_no, learned, json_extract(CASE WHEN json_valid(forecast_model) THEN forecast_model END, '$.levels[0]') AS floor
+         FROM gauges WHERE forecast_model IS NOT NULL OR learned IS NOT NULL`,
+      )
+      .all<{ station_no: string; learned: string | null; floor: number | null }>(),
   ]);
   const prev = new Map(current.map((r) => [r.station_no, parseJson<LearnedOutlook>(r.learned)]));
+  const floors = new Map(current.map((r) => [r.station_no, r.floor]));
   const byStation = new Map<string, CheckedRow[]>();
   for (const r of rows) byStation.set(r.station_no, [...(byStation.get(r.station_no) ?? []), r]);
 
   const stmts: D1PreparedStatement[] = [];
   for (const [station, list] of byStation) {
-    const tomorrow: CheckedDay[] = list.filter((r) => r.actual_t1 != null).map((r) => ({ now: r.level_now, pred: r.t1, lo: r.t1_lo, hi: r.t1_hi, actual: r.actual_t1! }));
-    const dayAfter: CheckedDay[] = list.filter((r) => r.actual_t2 != null).map((r) => ({ now: r.level_now, pred: r.t2, lo: r.t2_lo, hi: r.t2_hi, actual: r.actual_t2! }));
+    const tomorrow: CheckedDay[] = list
+      .filter((r) => r.actual_t1 != null)
+      .map((r) => ({ issued: r.issued_day, known: r.t1_known, now: r.level_now, pred: r.t1, lo: r.t1_lo, hi: r.t1_hi, actual: r.actual_t1! }));
+    const dayAfter: CheckedDay[] = list
+      .filter((r) => r.actual_t2 != null)
+      .map((r) => ({ issued: r.issued_day, known: r.t2_known, now: r.level_now, pred: r.t2, lo: r.t2_lo, hi: r.t2_hi, actual: r.actual_t2! }));
     const old = prev.get(station) ?? null;
-    const next: LearnedOutlook = { ...learnOutlook(tomorrow, dayAfter, old?.demoted ?? false, now), method: OUTLOOK_METHOD };
+    const was = { demoted: old?.demoted ?? false, day_after_demoted: old?.day_after_demoted ?? false };
+    const next: LearnedOutlook = { ...learnOutlook(tomorrow, dayAfter, was, now, floors.get(station) ?? undefined), method: OUTLOOK_METHOD };
     if (!sameLearned(old, next)) stmts.push(db.prepare('UPDATE gauges SET learned = ? WHERE station_no = ?').bind(JSON.stringify(next), station));
   }
   await inChunks(db, stmts);

@@ -165,7 +165,7 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
       h(
         'p',
         null,
-        'The outlook also learns as it goes. Every morning River Guide saves each gauge’s outlook, and once SEPA publishes the peaks the river actually reached, it checks them. After about five weeks of checks, a gauge whose predictions run high or low, or whose likely range is too narrow or too wide, is corrected, and a gauge whose predictions stop beating "the same as today" shows just a direction until they improve.',
+        'The outlook also learns as it goes. Every morning River Guide saves each gauge’s outlook, and once SEPA publishes the peaks the river actually reached, it checks them. After about five weeks of checks, a gauge whose predictions run high or low, or whose likely range is too narrow or too wide, is corrected, and a gauge whose predictions stop beating "the same as today" shows just a direction until they improve. If only the second day’s predictions fall short, that day’s figure is left out.',
       ),
 
       h('h2', null, 'Dam releases and the Falls of Lora'),

@@ -41,7 +41,8 @@ const RAIN_MAX_AGE_MS = 6 * 3_600_000;
 
 /**
  * `dayChange`: level now minus 24 hours ago (null when unknown; models that use it then assume no change).
- * `learned`: corrections learned from checked outlooks (shared/learning.ts); a demoted gauge shows a direction only.
+ * `learned`: corrections learned from checked outlooks (shared/learning.ts); a demoted gauge shows a direction only,
+ *   and a gauge with only its day after demoted shows tomorrow alone.
  *   Corrections learned from another predictor's misses (a different OUTLOOK_METHOD) are not applied; a demotion
  *   stands until the gauge has earned its numbers back under this one.
  * `peaks`: yesterday's peak and today's so far, used on days with rain still to show in the river.
@@ -65,7 +66,8 @@ export function computeOutlook(
     const fits = learned?.method === OUTLOOK_METHOD;
     const tomorrow = learned && fits ? correctRange(p.tomorrow, learned.tomorrow, floor) : p.tomorrow;
     const dayAfter = learned && fits ? correctRange(p.dayAfter, learned.day_after, floor) : p.dayAfter;
-    return { basis: 'model', direction: direction(level, tomorrow), tomorrow, day_after: dayAfter, ...base };
+    // A day after that has done worse than "no change" is left out; tomorrow's numbers still show.
+    return { basis: 'model', direction: direction(level, tomorrow), tomorrow, day_after: learned?.day_after_demoted ? null : dayAfter, ...base };
   }
   // No trustworthy model: a plain direction from the trend and the rain to come.
   const wet = rain.today + rain.tomorrow;

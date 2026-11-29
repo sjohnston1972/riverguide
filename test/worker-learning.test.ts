@@ -104,6 +104,11 @@ describe('computeOutlook with learned corrections', () => {
     expect(o?.day_after).toEqual(computeOutlook(1, 'steady', model, rain, t, 0.1)?.day_after);
   });
 
+  it('leaves out a demoted day after, keeping tomorrow', () => {
+    const o = computeOutlook(1, 'steady', model, rain, t, 0.1, learned({ day_after_demoted: true }));
+    expect(o).toMatchObject({ basis: 'model', tomorrow: { level: 1.15, lo: 0.85, hi: 1.55 }, day_after: null });
+  });
+
   it('shows a direction only for a demoted gauge', () => {
     expect(computeOutlook(1, 'steady', model, rain, t, 0.1, learned({ demoted: true }))).toMatchObject({ basis: 'trend', tomorrow: null });
   });
@@ -157,5 +162,16 @@ describe('the daily job and the predictor’s method', () => {
     // Gauges with nothing checked under this predictor keep what they had, which computeOutlook no longer applies.
     expect(stored('OLD')).toEqual(old);
     expect(stored('NONE')).toEqual(old);
+  });
+
+  it('learns only from peaks known by each day, as recorded', async () => {
+    const fake = await sqliteD1();
+    addGauge(fake.sql, 'LATE', null);
+    addChecked(fake.sql, 'LATE', OUTLOOK_METHOD);
+    // Every peak recorded as known only today: on none of the earlier days could it have been learned from.
+    fake.sql.prepare('UPDATE outlook_snapshots SET actual_t1_known = ?, actual_t2_known = ?').run('2026-10-28', '2026-10-28');
+    await relearn(fake as unknown as D1Database, now);
+    const stored = JSON.parse(String(fake.sql.prepare("SELECT learned FROM gauges WHERE station_no = 'LATE'").get()!.learned)) as LearnedOutlook;
+    expect(stored.tomorrow).toEqual({ bias: 0, scale: 1 });
   });
 });
