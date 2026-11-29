@@ -247,6 +247,21 @@ export interface Weather {
   days?: WeatherDay[];
 }
 
+/** How tomorrow's outlook, as shown, has done lately (worker/learning.ts, for the About page). */
+export interface OutlookAccuracy {
+  /** Days covered (the most recent checked ones). */
+  days: number;
+  /** Outlooks with numbers checked against the peak that followed. */
+  checked: number;
+  /** Share (0-1) whose peak landed inside the likely range. */
+  inside: number;
+  /** Median miss of the predicted peak (m). */
+  median_miss: number;
+  /** Share (0-1) closer than "the same as the level when the outlook was made". */
+  beat_same: number;
+  at: string;
+}
+
 export interface PublicConfig {
   turnstile_site_key: string | null;
   chat_enabled: boolean;

@@ -1,9 +1,9 @@
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import type { PublicConfig } from '../shared/types.ts';
+import type { OutlookAccuracy, PublicConfig } from '../shared/types.ts';
 import { UpstreamError } from '../shared/upstream.ts';
 import { getGauge, getSection, listSections, weatherPoint } from './data.ts';
-import { cachedJson, loraKey, purgeSections, releasesKey, sectionKey, sectionsKey } from './edgecache.ts';
+import { accuracyKey, cachedJson, loraKey, purgeSections, releasesKey, sectionKey, sectionsKey } from './edgecache.ts';
 import { type AppEnv, flag } from './env.ts';
 import {
   SESSION_COOKIE,
@@ -22,7 +22,7 @@ import {
 import { HISTORY_PERIODS, type HistoryPeriod, levelHistory, pollReadings, refreshGaugeMetadata, refreshRisingFallingIds, thinHistory } from './poll.ts';
 import { communityEnabled, registerCommunityRoutes, retryReportLevels } from './community.ts';
 import { feedbackEnabled, registerFeedbackRoutes } from './feedback.ts';
-import { runDailyLearning } from './learning.ts';
+import { ACCURACY_KEY, runDailyLearning } from './learning.ts';
 import { refreshFreshets } from './freshets.ts';
 import { loraOverview, releasesOverview } from './schedules.ts';
 import { configureSepa } from './sepa-auth.ts';
@@ -104,6 +104,15 @@ app.get('/api/config', (c) => {
 // changes them; browsers always revalidate (ETag), since statuses can change at any of those moments.
 app.get('/api/sections', async (c) => {
   return (await cachedJson(c.req.raw, sectionsKey(), 300, c.executionCtx as ExecutionContext, () => listSections(c.env.DB)))!;
+});
+
+// How tomorrow's outlook has done lately (About page); worked out by the 07:22 job.
+app.get('/api/outlook/accuracy', async (c) => {
+  const res = await cachedJson(c.req.raw, accuracyKey(), 3600, c.executionCtx as ExecutionContext, async () => {
+    const row = await c.env.DB.prepare('SELECT value FROM site_stats WHERE key = ?').bind(ACCURACY_KEY).first<{ value: string }>();
+    return row ? (JSON.parse(row.value) as OutlookAccuracy) : null;
+  });
+  return res ?? c.json({ error: 'Not found' }, 404);
 });
 
 app.get('/api/releases', async (c) => {

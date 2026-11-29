@@ -1,5 +1,6 @@
 // About: what the site is, how statuses work, data sources and licences.
 
+import { api } from '../api.ts';
 import { statusPill } from '../components.ts';
 import { termsContent } from '../disclaimer.ts';
 import { h } from '../dom.ts';
@@ -19,6 +20,20 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
     h('h2', null, 'The chat assistant'),
     h('p', null, 'Ask River Guide answers questions using the same gauges, levels and forecasts as the rest of the site. It can be wrong. Treat its answers as a starting point and check the river page and a current guidebook before you go.'),
   );
+  // How the outlook has done lately, filled in once it loads (left out if there isn't enough yet).
+  const accuracy = h('p', { class: 'outlook-accuracy', hidden: true });
+  api
+    .outlookAccuracy()
+    .then((a) => {
+      const pct = (v: number) => `${Math.round(v * 100)}%`;
+      const miss = a.median_miss < 0.01 ? 'under 1 cm' : `about ${Math.round(a.median_miss * 100)} cm`;
+      accuracy.textContent =
+        `How it has done lately: over the last ${a.days} days, ${a.checked.toLocaleString('en-GB')} outlooks with numbers were checked against the peak that followed. ` +
+        `Tomorrow’s peak landed inside the likely range on ${pct(a.inside)} of them, the typical miss was ${miss}, ` +
+        `and the prediction was closer than "the same as today" on ${pct(a.beat_same)}.`;
+      accuracy.hidden = false;
+    })
+    .catch(() => undefined);
   // Feedback form, while the Worker can raise issues.
   const fb = feedbackForm({ siteKey: () => ctx.config()?.turnstile_site_key ?? null, previousPath: ctx.previousPath });
   const feedback = h(
@@ -167,6 +182,7 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
         null,
         'The outlook also learns as it goes. Every morning River Guide saves each gauge’s outlook, and once SEPA publishes the peaks the river actually reached, it checks them. After about five weeks of checks, a gauge whose predictions run high or low, or whose likely range is too narrow or too wide, is corrected, and a gauge whose predictions stop beating "the same as today" shows just a direction until they improve. If only the second day’s predictions fall short, that day’s figure is left out.',
       ),
+      accuracy,
 
       h('h2', null, 'Dam releases and the Falls of Lora'),
       h(

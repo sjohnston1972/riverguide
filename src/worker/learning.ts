@@ -9,7 +9,7 @@ import { type CheckedDay, learnOutlook, type LearnedOutlook, MIN_TRAIN, WINDOW }
 import { type StoredRecent, waterDayPeaks } from '../shared/recent.ts';
 import { fetchDayMaxIds, fetchSeriesValues } from '../shared/sepa.ts';
 import { dayChange, isStale, ukToday } from '../shared/status.ts';
-import type { GaugeOutlook } from '../shared/types.ts';
+import type { GaugeOutlook, OutlookAccuracy } from '../shared/types.ts';
 import type { StoredRain } from './outlook.ts';
 
 const SEPA_BATCH = 150;
@@ -60,6 +60,10 @@ export interface Snapshot {
   t2_hi: number | null;
   /** The predictor that made t1 and t2 (OUTLOOK_METHOD). */
   method: number;
+  /** Tomorrow as the site showed it (learned corrections and the rain-day estimate included); null without numbers. */
+  shown_t1: number | null;
+  shown_t1_lo: number | null;
+  shown_t1_hi: number | null;
 }
 
 /** Today's snapshot for a gauge, or null without a fresh level or today's rain (when there is no outlook either). */
@@ -73,6 +77,8 @@ export function snapshotOf(row: SnapshotGaugeRow, now: Date): Snapshot | null {
   const peaks = waterDayPeaks(parseJson<StoredRecent>(row.recent ?? null), today);
   const p = model?.usable && model.levels ? predictOutlook(model, row.level, rain, dc ?? 0, peaks) : null;
   const shown = parseJson<GaugeOutlook>(row.outlook);
+  // Only today's: an outlook left over from before midnight was about a different tomorrow.
+  const shownT1 = shown?.basis === 'model' && shown.at && ukToday(new Date(shown.at)) === today ? shown.tomorrow : null;
   return {
     station_no: row.station_no,
     issued_day: today,
@@ -91,6 +97,9 @@ export function snapshotOf(row: SnapshotGaugeRow, now: Date): Snapshot | null {
     t2_lo: p?.dayAfter.lo ?? null,
     t2_hi: p?.dayAfter.hi ?? null,
     method: OUTLOOK_METHOD,
+    shown_t1: shownT1?.level ?? null,
+    shown_t1_lo: shownT1?.lo ?? null,
+    shown_t1_hi: shownT1?.hi ?? null,
   };
 }
 
@@ -114,11 +123,11 @@ export async function takeSnapshots(db: D1Database, now: Date): Promise<number> 
         db
           .prepare(
             `INSERT OR IGNORE INTO outlook_snapshots (station_no, issued_day, issued_at, level_now, day_change, rain_today, rain_tomorrow, rain_day_after,
-               shown_basis, shown_direction, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, method)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               shown_basis, shown_direction, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, method, shown_t1, shown_t1_lo, shown_t1_hi)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(s.station_no, s.issued_day, s.issued_at, s.level_now, s.day_change, s.rain_today, s.rain_tomorrow, s.rain_day_after,
-            s.shown_basis, s.shown_direction, s.t1, s.t1_lo, s.t1_hi, s.t2, s.t2_lo, s.t2_hi, s.method),
+            s.shown_basis, s.shown_direction, s.t1, s.t1_lo, s.t1_hi, s.t2, s.t2_lo, s.t2_hi, s.method, s.shown_t1, s.shown_t1_lo, s.shown_t1_hi),
       );
     }
     // This morning's "yesterday" is the rain that fell on the day of yesterday's snapshot and the day after the one before.
@@ -261,6 +270,49 @@ export async function relearn(db: D1Database, now: Date): Promise<number> {
   return stmts.length;
 }
 
+/** Checked days the published accuracy covers. */
+export const ACCURACY_DAYS = 30;
+/** Fewer checked outlooks than this and there is nothing worth publishing. */
+const ACCURACY_MIN = 200;
+export const ACCURACY_KEY = 'outlook_accuracy';
+
+/** How tomorrow's outlook, as shown, did over the most recent ACCURACY_DAYS checked days; null with too few. */
+export function outlookAccuracy(rows: Array<{ level_now: number; p: number; lo: number; hi: number; actual: number }>, days: number, now: Date): OutlookAccuracy | null {
+  if (rows.length < ACCURACY_MIN) return null;
+  const misses = rows.map((r) => Math.abs(r.actual - r.p)).sort((a, b) => a - b);
+  const share = (n: number) => Math.round((n / rows.length) * 100) / 100;
+  return {
+    days,
+    checked: rows.length,
+    inside: share(rows.filter((r) => r.actual >= r.lo && r.actual <= r.hi).length),
+    median_miss: Math.round(misses[Math.floor(misses.length / 2)] * 1000) / 1000,
+    beat_same: share(rows.filter((r) => Math.abs(r.actual - r.p) < Math.abs(r.actual - r.level_now)).length),
+    at: now.toISOString(),
+  };
+}
+
+/** Work out the published accuracy from checked snapshots that showed numbers, and store it (site_stats). */
+export async function storeAccuracy(db: D1Database, now: Date): Promise<OutlookAccuracy | null> {
+  const last = await db.prepare('SELECT max(issued_day) AS day FROM outlook_snapshots WHERE actual_t1 IS NOT NULL').first<{ day: string | null }>();
+  if (!last?.day) return null;
+  const from = addDays(last.day, -(ACCURACY_DAYS - 1));
+  const { results } = await db
+    .prepare(
+      `SELECT level_now, COALESCE(shown_t1, t1) AS p, COALESCE(shown_t1_lo, t1_lo) AS lo, COALESCE(shown_t1_hi, t1_hi) AS hi, actual_t1 AS actual
+       FROM outlook_snapshots WHERE issued_day >= ? AND shown_basis = 'model' AND actual_t1 IS NOT NULL AND COALESCE(shown_t1, t1) IS NOT NULL`,
+    )
+    .bind(from)
+    .all<{ level_now: number; p: number; lo: number; hi: number; actual: number }>();
+  const stats = outlookAccuracy(results, ACCURACY_DAYS, now);
+  if (stats) {
+    await db
+      .prepare('INSERT INTO site_stats (key, value, at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, at = excluded.at')
+      .bind(ACCURACY_KEY, JSON.stringify(stats), stats.at)
+      .run();
+  }
+  return stats;
+}
+
 export async function runDailyLearning(db: D1Database, now = new Date()): Promise<string> {
   const taken = await takeSnapshots(db, now);
   // A SEPA failure only delays the checks to tomorrow; learning still runs on what is already checked.
@@ -269,5 +321,10 @@ export async function runDailyLearning(db: D1Database, now = new Date()): Promis
     return 0;
   });
   const learned = await relearn(db, now);
-  return `${taken} outlooks saved, ${checked} checked, ${learned} gauges' corrections changed`;
+  const accuracy = await storeAccuracy(db, now).catch((e) => {
+    console.error('outlook accuracy failed', e);
+    return null;
+  });
+  return `${taken} outlooks saved, ${checked} checked, ${learned} gauges' corrections changed` +
+    (accuracy ? `, accuracy ${Math.round(accuracy.inside * 100)}% inside over ${accuracy.checked}` : '');
 }

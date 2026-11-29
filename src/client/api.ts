@@ -6,6 +6,7 @@ import type {
   LevelHistory,
   LoraOverview,
   NewReport,
+  OutlookAccuracy,
   PublicConfig,
   RainSeries,
   ReleasesOverview,
@@ -111,6 +112,8 @@ export const api = {
   sections: cached<SectionSummary[]>(5 * 60_000, () => getJson('/api/sections')),
   releases: cached<ReleasesOverview>(5 * 60_000, () => getJson('/api/releases')),
   lora: cached<LoraOverview>(15 * 60_000, () => getJson('/api/tides/lora')),
+  // Worked out once a day.
+  outlookAccuracy: cached<OutlookAccuracy>(60 * 60_000, () => getJson('/api/outlook/accuracy')),
 
   section(slug: string, force = false): Promise<SectionDetail> {
     const hit = detailCache.get(slug);

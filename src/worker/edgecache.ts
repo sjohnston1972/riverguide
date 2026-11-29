@@ -10,6 +10,7 @@ const ORIGIN = 'https://cache.riverguide';
 export const releasesKey = () => new Request(`${ORIGIN}/releases`);
 export const loraKey = () => new Request(`${ORIGIN}/tides/lora`);
 export const sectionsKey = () => new Request(`${ORIGIN}/sections`);
+export const accuracyKey = () => new Request(`${ORIGIN}/outlook/accuracy`);
 export const sectionKey = (slug: string) => new Request(`${ORIGIN}/sections/${encodeURIComponent(slug)}`);
 
 async function etagOf(text: string): Promise<string> {
