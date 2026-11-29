@@ -77,12 +77,21 @@ describe('predictLevels', () => {
 });
 
 describe('direction', () => {
-  it('counts changes over 10% of the level (min 3 cm) as rise or fall', () => {
+  it('counts changes over 5 cm as rise or fall, or a range wholly above or below the level', () => {
     expect(direction(1.0, { level: 1.3, lo: 1.1, hi: 1.5 })).toBe('rise');
     expect(direction(1.0, { level: 0.7, lo: 0.6, hi: 0.9 })).toBe('fall');
-    expect(direction(1.0, { level: 1.05, lo: 0.9, hi: 1.15 })).toBe('steady');
+    expect(direction(1.0, { level: 1.04, lo: 0.9, hi: 1.15 })).toBe('steady');
     expect(direction(0.445, { level: 0.538, lo: 0.42, hi: 0.809 })).toBe('rise');
     expect(direction(0.2, { level: 0.22, lo: 0.15, hi: 0.3 })).toBe('steady');
+    expect(direction(0.2, { level: 0.22, lo: 0.21, hi: 0.3 })).toBe('rise');
+  });
+
+  it("doesn't depend on the gauge's zero", () => {
+    // The Pattack on 28 Nov: 2.111 m now, 2.271 m expected, a rise into runnable. Was "steady" (it needed 21 cm).
+    expect(direction(2.111, { level: 2.271, lo: 2.05, hi: 2.5 })).toBe('rise');
+    // The same change on a gauge with its zero 2 m lower reads the same.
+    expect(direction(0.111, { level: 0.271, lo: 0.05, hi: 0.5 })).toBe('rise');
+    expect(direction(3.5, { level: 3.46, lo: 3.3, hi: 3.6 })).toBe('steady');
   });
 });
 

@@ -192,10 +192,19 @@ export function predictOutlook(model: ForecastModel, current: number, rain: Dail
 
 export type Direction = 'rise' | 'fall' | 'steady';
 
-/** Plain direction: a predicted change of more than 10% of the level (at least 3 cm) counts as a rise or drop. */
+/**
+ * A predicted change of more than this (m) counts as a rise or drop. A fixed amount, not a share of the
+ * level: the level is measured from each gauge's own zero, so a share made a gauge with a high zero
+ * (the Pattack at 2.1 m needed 21 cm) "steady" through changes that move others. Checked against a
+ * month of live outlooks (Oct-Nov 2026): it calls about as many days rising as 10% of the level did,
+ * and gets more of them right, on wet days and dry.
+ */
+export const DIRECTION_CHANGE_M = 0.05;
+
+/** Plain direction: a predicted change of more than DIRECTION_CHANGE_M, or a range wholly above or below the level now. */
 export function direction(current: number, p: LevelPrediction): Direction {
   const d = p.level - current;
-  const threshold = Math.max(0.03, 0.1 * current);
+  const threshold = DIRECTION_CHANGE_M;
   if (d > threshold || p.lo > current) return 'rise';
   if (d < -threshold || p.hi < current) return 'fall';
   return 'steady';
