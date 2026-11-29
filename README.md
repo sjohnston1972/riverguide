@@ -56,7 +56,6 @@ The 07:22 job is scheduled at both 06:22 and 07:22 UTC (`22 6,7 * * *`) and only
 | `data/wtw-import.json`, `data/wtw/` | Where's the Water import (CC BY-SA 4.0) |
 | `data/overrides.json` | **Manual corrections; always win** |
 | `data/private/` | Guidebook source text, enrichment cache, seed SQL (**gitignored**) |
-| `legacy/` | Earlier versions kept for reference: `v1-static` (static frontend and Express backend) and `docker-mcp` (the Docker-hosted server) |
 
 ### D1 tables
 
@@ -190,6 +189,15 @@ npm test && npm run typecheck
 ```
 
 Without `TURNSTILE_SECRET`, Turnstile checks are skipped, which is meant only for local dev. CI (`.github/workflows/ci.yml`) runs typecheck, tests and a build on every push to main and on pull requests.
+
+Deploys are by hand. Apply new migrations first, then deploy; `npm run deploy` refuses while any migration isn't applied to the live database (`scripts/check-migrations.ts`):
+
+```sh
+npx wrangler d1 migrations apply riverguide --remote
+npm run deploy
+```
+
+`data/private/` is backed up to the private repo `sjohnston1972/riverguide-private` with `npm run backup:private` (run it after a data rebuild). The secrets and infrastructure exports that sit there (`turnstile.json`, tunnel and Access app config) and the dev-server logs are left out.
 
 ## Data pipeline
 

@@ -6,7 +6,7 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "vite build && node scripts/check-migrations.ts && wrangler deploy",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/worker",
     "test": "vitest run",
     "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts",
@@ -20,7 +20,8 @@
     "data:wtw": "node scripts/import-wtw.ts",
     "data:seed": "node scripts/build-seed.ts",
     "data:all": "npm run data:gauges && npm run data:durations && npm run data:sections && npm run data:enrich && npm run data:wtw && npm run data:forecast && npm run data:seed",
-    "icons": "node scripts/build-icons.ts"
+    "icons": "node scripts/build-icons.ts",
+    "backup:private": "node scripts/backup-private.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
