@@ -31,8 +31,8 @@ describe('predictOutlook on a day with rain still to show in the river', () => {
     const o = predictOutlook(model, 0.4, rain(20), 0, { yesterday: 0.35, today: null });
     // From today’s estimate the top is 0.85; today could reach 0.35 + 0.9 = 1.25, 0.4 above the estimate.
     expect(o.tomorrow.hi).toBeCloseTo(0.95, 3);
-    // The day after's range is left as it was.
-    expect(o.dayAfter.hi).toBeCloseTo(0.85, 3);
+    // The day after's range gets no lift: tomorrow's 0.05 up and its own 0.05, as independent errors.
+    expect(o.dayAfter.hi).toBeCloseTo(0.75 + Math.hypot(0.05, 0.05), 3);
     for (const p of [o.tomorrow, o.dayAfter]) {
       expect(p.lo).toBeLessThanOrEqual(p.level);
       expect(p.level).toBeLessThanOrEqual(p.hi);

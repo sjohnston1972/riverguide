@@ -100,7 +100,9 @@ Trend (rising, falling, steady) is SEPA's own indicator for the gauge when it is
 
 ## Level outlook
 
-`scripts/fit-forecast.ts` builds an analogue model per gauge: for a grid of situations (today's peak, rain today, rain tomorrow and, for most gauges, the change since yesterday) it stores how much the daily peak changed on the most similar past days (median, and 10th/90th percentiles for the likely range). Each gauge is tested season by season on days the model hasn't seen, and only gauges that clearly beat "tomorrow will be the same as today", and do no worse on wet days, get numbers. The rest show a direction from the trend and the rain due. Every 15-minute poll interpolates the grid with Open-Meteo's rain for the gauge and stores the result on the gauge row (`src/worker/outlook.ts`).
+`scripts/fit-forecast.ts` builds an analogue model per gauge: for a grid of situations (a level, rain today, rain tomorrow and, for most gauges, the change since yesterday) it stores how much the daily peak changed on the most similar past days (median, and 10th/90th percentiles for the likely range). Most gauges have two grids: a **morning grid** from the 07:00 level (what the site has at 07:22) to tomorrow's peak, and a **peak grid** from one day's peak to the next, which gives the day after and the rain-day outlook. Each gauge is tested season by season on days the model hasn't seen, and only gauges that clearly beat "tomorrow will be the same as today", and do no worse on wet days, get numbers. The rest show a direction from the trend and the rain due. Every 15-minute poll interpolates the grids with Open-Meteo's rain for the gauge and stores the result on the gauge row (`src/worker/outlook.ts`).
+
+Those tests use the rain that fell. `scripts/replay-outlooks.ts` scores the saved live outlooks as issued (07:22 level, forecast rain) and any refit on them: the check that decides whether a refit ships. The refit of 29 Nov 2026 (morning grid, the day after's range combined as independent errors) lifted tomorrow's skill on a month of live outlooks from 0.27 to 0.32, with 83% of peaks inside the range.
 
 ### Outlook learning
 
@@ -212,7 +214,10 @@ npm run data:sections    # source → data/private/sections.raw.json (slugs, gri
 npm run data:enrich      # Claude Sonnet 5.5 + Nominatim → data/enrichment.json  (~$3.50 for all 232; cached per section, resumable)
                          #   --relink redoes only the gauge links and thresholds (~$2.50)
 npm run data:wtw         # Where's the Water (CC BY-SA 4.0) → data/wtw/, data/wtw-import.json (paddler levels, 37 extra sections, release dates); reads enrichment.json
-npm run data:forecast    # level-outlook models → data/gauge-forecast.json; reads enrichment.json and wtw-import.json
+node scripts/fetch-morning-levels.ts   # 07:00 levels, 3 years, SEPA keyless, slow and resumable → data/private/morning-levels.json
+npm run data:forecast    # level-outlook models → data/gauge-forecast.json; reads enrichment.json, wtw-import.json and the 07:00 levels
+node scripts/replay-outlooks.ts data/gauge-forecast.json   # score it on the saved live outlooks (export them first, see the script)
+node scripts/forecast-models-sql.ts    # → data/private/forecast-models.sql: models only, applied after deploying the Worker
 npm run data:seed        # → data/private/seed.sql; stops on a missing input, an invalid overrides.json or an inverted band
 npx wrangler d1 execute riverguide --remote --file data/private/seed.sql
 ```

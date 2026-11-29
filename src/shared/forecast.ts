@@ -8,12 +8,36 @@
 // how much the gauge's daily peak typically changed the next day on the most
 // similar past days (median, and 10th/90th percentiles for a likely range).
 // At runtime the grid is interpolated, which is cheap enough to run for every
-// gauge on each poll.
+// gauge on each poll. Most gauges carry two grids: a morning grid from the
+// 07:00 level to tomorrow's peak (the input the site has), and the peak grid
+// from one day's peak to the next (for the day after, and the rain-day outlook).
+// Replayed on a month of live outlooks the morning grid lifted tomorrow's skill
+// from 0.27 to 0.32 (big rises 0.26 to 0.43), with 83% of peaks inside the range.
 
 /** Rain amounts (mm/day) at the grid's rain nodes. */
 export const RAIN_NODES = [0, 2, 5, 10, 20, 40];
 
-export interface ForecastModel {
+/** One analogue grid: the typical change in the next day's peak at each node. */
+export interface AnalogueGrid {
+  /** Level nodes (m), ascending. */
+  levels?: number[];
+  /** Change-since-yesterday nodes (m), ascending. Present when the grid uses the trend (it gains that dimension). */
+  deltas?: number[];
+  /** Rain nodes (mm/day) of this grid; RAIN_NODES when absent. */
+  rain_nodes?: number[];
+  /** Change in daily peak (m) per [level][delta?][rain today][rain tomorrow]: flat arrays of median, p10, p90. */
+  med?: number[];
+  p10?: number[];
+  p90?: number[];
+}
+
+export interface ForecastModel extends AnalogueGrid {
+  /**
+   * From the 07:00 level (what the site has when the outlook is made) to tomorrow's peak. Fitted where
+   * morning levels were available; without it, tomorrow comes from the peak grid (the model's own
+   * fields), which was fitted from one day's peak to the next. The day after always does.
+   */
+  morning?: AnalogueGrid;
   usable: boolean;
   /** Mean-absolute-error improvement over "tomorrow = today" on held-out days (cross-validated; all days, wet days). */
   skill: number;
@@ -21,14 +45,6 @@ export interface ForecastModel {
   /** Skill on the worst of the held-out blocks (cross-validated fits only). */
   skill_min?: number;
   days: number;
-  /** Level nodes (m), ascending. */
-  levels?: number[];
-  /** Change-since-yesterday nodes (m), ascending. Present when the model uses the trend (grid gains that dimension). */
-  deltas?: number[];
-  /** Change in daily peak (m) per [level][delta?][rain today][rain tomorrow]: flat arrays of median, p10, p90. */
-  med?: number[];
-  p10?: number[];
-  p90?: number[];
 }
 
 export interface DailyRain {
@@ -57,7 +73,6 @@ export interface LevelOutlook {
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const NR = RAIN_NODES.length;
-const SQ_RAIN = RAIN_NODES.map(Math.sqrt);
 
 /** Position of x among ascending nodes as (index, fraction), clamped to the ends. */
 function locate(nodes: number[], x: number): [number, number] {
@@ -68,31 +83,33 @@ function locate(nodes: number[], x: number): [number, number] {
   return [nodes.length - 2, 1];
 }
 
-export function gridIndex(li: number, a: number, b: number, di = 0, nd = 1): number {
-  return ((li * nd + di) * NR + a) * NR + b;
+export function gridIndex(li: number, a: number, b: number, di = 0, nd = 1, nr = NR): number {
+  return ((li * nd + di) * nr + a) * nr + b;
 }
 
 /**
  * Interpolated change (median, p10, p90) for a level, the rain today and tomorrow,
- * and (for models that use it) how much the level changed since the day before.
+ * and (for grids that use it) how much the level changed since the day before.
  */
-export function lookupChange(model: ForecastModel, level: number, rainToday: number, rainTomorrow: number, delta = 0): [number, number, number] {
-  const levels = model.levels!;
-  const deltas = model.deltas ?? [0];
+export function lookupChange(grid: AnalogueGrid, level: number, rainToday: number, rainTomorrow: number, delta = 0): [number, number, number] {
+  const levels = grid.levels!;
+  const deltas = grid.deltas ?? [0];
   const nd = deltas.length;
+  const sqRain = (grid.rain_nodes ?? RAIN_NODES).map(Math.sqrt);
+  const NR = sqRain.length;
   const [li, lf] = locate(levels, level);
   const [di, df] = nd > 1 ? locate(deltas, delta) : [0, 0];
-  const [ai, af] = locate(SQ_RAIN, Math.sqrt(Math.max(0, rainToday)));
-  const [bi, bf] = locate(SQ_RAIN, Math.sqrt(Math.max(0, rainTomorrow)));
+  const [ai, af] = locate(sqRain, Math.sqrt(Math.max(0, rainToday)));
+  const [bi, bf] = locate(sqRain, Math.sqrt(Math.max(0, rainTomorrow)));
   const out: [number, number, number] = [0, 0, 0];
-  const tables = [model.med!, model.p10!, model.p90!];
+  const tables = [grid.med!, grid.p10!, grid.p90!];
   for (let dl = 0; dl < 2; dl++) {
     for (let dd = 0; dd < (nd > 1 ? 2 : 1); dd++) {
       for (let da = 0; da < 2; da++) {
         for (let db = 0; db < 2; db++) {
           const w = (dl ? lf : 1 - lf) * (nd > 1 ? (dd ? df : 1 - df) : 1) * (da ? af : 1 - af) * (db ? bf : 1 - bf);
           if (w === 0) continue;
-          const idx = gridIndex(Math.min(li + dl, levels.length - 1), Math.min(ai + da, NR - 1), Math.min(bi + db, NR - 1), Math.min(di + dd, nd - 1), nd);
+          const idx = gridIndex(Math.min(li + dl, levels.length - 1), Math.min(ai + da, NR - 1), Math.min(bi + db, NR - 1), Math.min(di + dd, nd - 1), nd, NR);
           for (let t = 0; t < 3; t++) out[t] += w * tables[t][idx];
         }
       }
@@ -102,35 +119,41 @@ export function lookupChange(model: ForecastModel, level: number, rainToday: num
 }
 
 /**
- * Predicted daily peak tomorrow and the day after, with likely ranges. Levels never go below 0.
- * `delta`: change in level over the last 24 hours (used by models that take the trend into account).
+ * Predicted daily peak tomorrow and the day after, with likely ranges. Levels never go below the floor.
+ * `current`: the level now (the morning grid's input, where the model has one), or with `fromPeak`
+ * an estimate of today's peak (the rain-day outlook), which the peak grid takes.
+ * `delta`: change in level over the last 24 hours (used by grids that take the trend into account).
  */
-export function predictLevels(model: ForecastModel, current: number, rain: DailyRain, delta = 0): LevelOutlook {
+export function predictLevels(model: ForecastModel, current: number, rain: DailyRain, delta = 0, fromPeak = false): LevelOutlook {
   // Floor at the gauge's lowest modelled level (or the current one, if lower): some gauges read below 0 m at base flow.
   const floor = Math.min(current, model.levels![0]);
   const clamp = (v: number) => Math.max(floor, v);
   const range = (level: number, lo: number, hi: number) => ({
     level: r3(level), lo: r3(Math.min(level, clamp(lo))), hi: r3(Math.max(level, clamp(hi))),
   });
-  const [m1, lo1, hi1] = lookupChange(model, current, rain.today, rain.tomorrow, delta);
+  const first = !fromPeak && model.morning?.levels ? model.morning : model;
+  const [m1, lo1, hi1] = lookupChange(first, current, rain.today, rain.tomorrow, delta);
   const t1 = Math.max(floor, current + m1);
+  const tomorrow = range(t1, current + lo1, current + hi1);
+  // From tomorrow's peak to the day after's: the peak grid, which was fitted on exactly that.
   const [m2, lo2, hi2] = lookupChange(model, t1, rain.tomorrow, rain.dayAfter, t1 - current);
   const t2 = Math.max(floor, t1 + m2);
-  return {
-    tomorrow: range(t1, current + lo1, current + hi1),
-    // The day after compounds tomorrow's uncertainty.
-    dayAfter: range(t2, clamp(current + lo1) + lo2, clamp(current + hi1) + hi2),
-  };
+  // The day after carries tomorrow's uncertainty as well as its own. Added end to end the range held
+  // 87% of a month's live peaks for a claimed 80%; as independent errors (root of the sum of squares) 78%.
+  const down = Math.hypot(t1 - tomorrow.lo, Math.max(0, m2 - lo2));
+  const up = Math.hypot(tomorrow.hi - t1, Math.max(0, hi2 - m2));
+  return { tomorrow, dayAfter: range(t2, t2 - down, t2 + up) };
 }
 
 /**
  * Which predictor made an outlook: 1 = the grid from the level now (everything saved before
  * snapshots recorded this); 2 = the rain-day branch as first built (never live); 3 = the rain-day
- * branch phased in from 2 to 5 mm, with part of today's range carried. Raise it whenever
- * `predictOutlook` would give different numbers, so corrections learned from one predictor's
- * misses are never applied to another (worker/learning.ts).
+ * branch phased in from 2 to 5 mm, with part of today's range carried; 4 = tomorrow from a grid
+ * fitted on the 07:00 level (the morning grid), the day after's range as independent errors, and
+ * the refit of 29 Nov 2026. Raise it whenever `predictOutlook` would give different numbers, so
+ * corrections learned from one predictor's misses are never applied to another (worker/learning.ts).
  */
-export const OUTLOOK_METHOD = 3;
+export const OUTLOOK_METHOD = 4;
 
 /**
  * Rain the river has yet to show today (mm): the rain-day prediction is phased in from the first
@@ -178,7 +201,7 @@ export function predictOutlook(model: ForecastModel, current: number, rain: Dail
   const [rise, , riseHi] = lookupChange(model, peaks.yesterday, rain.yesterday, rain.today, delta);
   const today = Math.max(current, peaks.today ?? current, peaks.yesterday + rise);
   if (today <= current) return plain;
-  const p = predictLevels(model, today, rain, today - peaks.yesterday);
+  const p = predictLevels(model, today, rain, today - peaks.yesterday, true);
   const blend = (from: number, to: number) => r3(from + weight * (to - from));
   const mix = (wet: LevelPrediction, dry: LevelPrediction, above: number): LevelPrediction => ({
     level: blend(dry.level, wet.level),
@@ -227,6 +250,8 @@ export interface GridOptions {
   levelNodes: number;
   deltaQuantiles: number[];
   withTrend: boolean;
+  /** Rain nodes (mm/day); RAIN_NODES when absent. */
+  rainNodes?: number[];
 }
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -246,7 +271,9 @@ export function nodesAt(values: number[], qs: number[]): number[] {
  * since yesterday), the median and 10th/90th percentile next-day change over the `k` most
  * similar days in `lib`.
  */
-export function buildAnalogueGrid(lib: AnalogueDay[], o: GridOptions): Pick<ForecastModel, 'levels' | 'deltas' | 'med' | 'p10' | 'p90'> {
+export function buildAnalogueGrid(lib: AnalogueDay[], o: GridOptions): AnalogueGrid {
+  const rainNodes = o.rainNodes ?? RAIN_NODES;
+  const nr = rainNodes.length;
   const ds = lib.map((r) => r.d).sort((a, b) => a - b);
   const spread = Math.max(0.05, pct(ds, 0.95) - pct(ds, 0.05));
   const lvl = nodesAt(ds, Array.from({ length: o.levelNodes }, (_, i) => 0.02 + (0.96 * i) / (o.levelNodes - 1)));
@@ -254,15 +281,15 @@ export function buildAnalogueGrid(lib: AnalogueDay[], o: GridOptions): Pick<Fore
   const dSpread = Math.max(0.02, pct(dds, 0.95) - pct(dds, 0.05));
   const deltas = o.withTrend ? nodesAt(dds, o.deltaQuantiles) : [0];
   const nd = deltas.length;
-  const n = o.levelNodes * nd * NR * NR;
+  const n = o.levelNodes * nd * nr * nr;
   const med = Array(n).fill(0);
   const p10 = Array(n).fill(0);
   const p90 = Array(n).fill(0);
   const scored = lib.map((t) => ({ t, s: 0 }));
   lvl.forEach((L, li) =>
     deltas.forEach((dn, di) =>
-      RAIN_NODES.forEach((a, ai) =>
-        RAIN_NODES.forEach((b, bi) => {
+      rainNodes.forEach((a, ai) =>
+        rainNodes.forEach((b, bi) => {
           for (const x of scored) {
             const t = x.t;
             x.s =
@@ -277,7 +304,7 @@ export function buildAnalogueGrid(lib: AnalogueDay[], o: GridOptions): Pick<Fore
             .slice(0, o.k)
             .map((x) => x.t.next - x.t.d)
             .sort((x, y) => x - y);
-          const idx = gridIndex(li, ai, bi, di, nd);
+          const idx = gridIndex(li, ai, bi, di, nd, nr);
           med[idx] = r4(pct(near, 0.5));
           p10[idx] = r4(pct(near, 0.1));
           p90[idx] = r4(pct(near, 0.9));
@@ -285,5 +312,5 @@ export function buildAnalogueGrid(lib: AnalogueDay[], o: GridOptions): Pick<Fore
       ),
     ),
   );
-  return o.withTrend ? { levels: lvl, deltas, med, p10, p90 } : { levels: lvl, med, p10, p90 };
+  return { levels: lvl, ...(o.withTrend ? { deltas } : {}), ...(o.rainNodes ? { rain_nodes: rainNodes } : {}), med, p10, p90 };
 }

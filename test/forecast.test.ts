@@ -34,6 +34,19 @@ describe('lookupChange', () => {
     expect(lookupChange(model, 5, 0, 0)[0]).toBeCloseTo(-0.16, 6);
     expect(lookupChange(model, 1.0, 0, 200)[0]).toBeCloseTo(0.4 - 0.1, 6);
   });
+
+  it("uses a grid's own rain nodes", () => {
+    const nodes = [0, 10, 80];
+    const nr = nodes.length;
+    const g = { levels: [0, 1], rain_nodes: nodes, med: Array(2 * nr * nr).fill(0), p10: Array(2 * nr * nr).fill(0), p90: Array(2 * nr * nr).fill(0) };
+    for (let li = 0; li < 2; li++) for (let a = 0; a < nr; a++) nodes.forEach((b, bi) => (g.med[gridIndex(li, a, bi, 0, 1, nr)] = b / 100));
+    expect(lookupChange(g, 0.5, 0, 80)[0]).toBeCloseTo(0.8, 6);
+    expect(lookupChange(g, 0.5, 0, 10)[0]).toBeCloseTo(0.1, 6);
+    // Built with custom nodes, a grid says so.
+    const lib: AnalogueDay[] = Array.from({ length: 50 }, (_, i) => ({ d: 0.5 + i / 100, next: 0.5 + i / 100 + (i % 7) / 10, p0: i % 3, p1: (i % 7) * 10, dd: 0 }));
+    expect(buildAnalogueGrid(lib, { k: 5, levelNodes: 2, deltaQuantiles: [0.5], withTrend: false, rainNodes: nodes })).toMatchObject({ rain_nodes: nodes });
+    expect(buildAnalogueGrid(lib, { k: 5, levelNodes: 2, deltaQuantiles: [0.5], withTrend: false }).rain_nodes).toBeUndefined();
+  });
 });
 
 describe('predictLevels', () => {
@@ -57,6 +70,26 @@ describe('predictLevels', () => {
 
     const wet = predictLevels(model, 0.6, { yesterday: 0, today: 5, tomorrow: 20, dayAfter: 0 });
     expect(wet.tomorrow.level).toBeCloseTo(0.6 + 0.2 - 0.06, 3);
+  });
+
+  it("combines the two days' uncertainty as independent errors, not end to end", () => {
+    // Tomorrow ±0.1 and the day after's own step ±0.1: about ±0.14, not ±0.2.
+    const dry = predictLevels(model, 1.0, { yesterday: 0, today: 0, tomorrow: 0, dayAfter: 0 });
+    expect(dry.dayAfter.hi - dry.dayAfter.level).toBeCloseTo(Math.hypot(0.1, 0.1), 3);
+    expect(dry.dayAfter.level - dry.dayAfter.lo).toBeCloseTo(Math.hypot(0.1, 0.1), 3);
+  });
+
+  it('takes tomorrow from the morning grid where there is one, and the day after from the peak grid', () => {
+    // The morning grid: a steady +0.2 m, whatever the rain.
+    const flat = (v: number) => med.map(() => v);
+    const withMorning: ForecastModel = { ...model, morning: { levels, med: flat(0.2), p10: flat(0.15), p90: flat(0.3) } };
+    const dry = { yesterday: 0, today: 0, tomorrow: 0, dayAfter: 0 };
+    const o = predictLevels(withMorning, 1.0, dry);
+    expect(o.tomorrow).toEqual({ level: 1.2, lo: 1.15, hi: 1.3 });
+    // From tomorrow's peak: the peak grid's recession of 10% of the level.
+    expect(o.dayAfter.level).toBeCloseTo(1.2 - 0.12, 3);
+    // An estimate of today's peak (the rain-day outlook) goes to the peak grid.
+    expect(predictLevels(withMorning, 1.0, dry, 0, true)).toEqual(predictLevels(model, 1.0, dry));
   });
 
   it('never predicts below the lower of the current level and the lowest modelled level', () => {
