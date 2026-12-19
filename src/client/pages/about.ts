@@ -27,10 +27,13 @@ export function mountAbout(container: HTMLElement, ctx: AppCtx): Page {
     .then((a) => {
       const pct = (v: number) => `${Math.round(v * 100)}%`;
       const miss = a.median_miss < 0.01 ? 'under 1 cm' : `about ${Math.round(a.median_miss * 100)} cm`;
-      accuracy.textContent =
+      accuracy.replaceChildren(
         `How it has done lately: over the last ${a.days} days, ${a.checked.toLocaleString('en-GB')} outlooks with numbers were checked against the peak that followed. ` +
         `Tomorrow’s peak landed inside the likely range on ${pct(a.inside)} of them, the typical miss was ${miss}, ` +
-        `and the prediction was closer than "the same as today" on ${pct(a.beat_same)}.`;
+        `and the prediction was closer than "the same as today" on ${pct(a.beat_same)}. `,
+        h('a', { href: '/accuracy' }, 'See how each gauge has done'),
+        '.',
+      );
       accuracy.hidden = false;
     })
     .catch(() => undefined);

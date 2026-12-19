@@ -19,8 +19,8 @@ const row = (outlook: unknown): SnapshotGaugeRow => ({
 
 describe('snapshots keep tomorrow as the site showed it', () => {
   it('saves the shown numbers alongside the raw model', () => {
-    const shown = { basis: 'model', direction: 'rise', tomorrow: { level: 1.15, lo: 1, hi: 1.4 }, day_after: null, at: '2026-11-29T07:15:00.000Z' };
-    expect(snapshotOf(row(shown), now)).toMatchObject({ t1: 1.1, shown_t1: 1.15, shown_t1_lo: 1, shown_t1_hi: 1.4 });
+    const shown = { basis: 'model', direction: 'rise', tomorrow: { level: 1.15, lo: 1, hi: 1.4 }, day_after: { level: 1.3, lo: 1.1, hi: 1.6 }, at: '2026-11-29T07:15:00.000Z' };
+    expect(snapshotOf(row(shown), now)).toMatchObject({ t1: 1.1, shown_t1: 1.15, shown_t1_lo: 1, shown_t1_hi: 1.4, shown_t2: 1.3, shown_t2_lo: 1.1, shown_t2_hi: 1.6 });
   });
 
   it('has none for a direction only, or an outlook from before midnight', () => {

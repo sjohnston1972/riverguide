@@ -205,18 +205,6 @@
 }
 
 @media (max-width: 520px) {
-  .nav-long {
-    display: none;
-  }
-
-  .nav-short {
-    display: inline;
-  }
-
-  .nav-link {
-    padding: 0 7px;
-  }
-
   .sched-row {
     grid-template-columns: 5.5em minmax(0, 1fr);
     gap: 2px 8px;

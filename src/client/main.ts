@@ -42,6 +42,7 @@ const navLinks: Record<string, HTMLAnchorElement> = {
   map: h('a', { href: '/map', class: 'nav-link' }, 'Map'),
   releases: h('a', { href: '/releases', class: 'nav-link' }, 'Releases'),
   lora: h('a', { href: '/falls-of-lora', class: 'nav-link', 'aria-label': 'Falls of Lora' }, h('span', { class: 'nav-long' }, 'Falls of Lora'), h('span', { class: 'nav-short', 'aria-hidden': 'true' }, 'Lora')),
+  accuracy: h('a', { href: '/accuracy', class: 'nav-link', 'aria-label': 'Accuracy' }, h('span', { class: 'nav-long' }, 'Accuracy'), h('span', { class: 'nav-short nav-target', title: 'Accuracy' }, icon(ICONS.target))),
   about: h('a', { href: '/about', class: 'nav-link nav-about', 'aria-label': 'About' }, h('span', { class: 'nav-long' }, 'About'), h('span', { class: 'nav-short nav-help', 'aria-hidden': 'true' }, '?')),
 };
 
@@ -163,6 +164,10 @@ async function loadPage(route: Route): Promise<() => Page> {
     case 'lora': {
       const { mountLora } = await import('./pages/lora.ts');
       return () => mountLora(main, route, ctx);
+    }
+    case 'accuracy': {
+      const { mountAccuracy } = await import('./pages/accuracy.ts');
+      return () => mountAccuracy(main, route, ctx);
     }
     case 'about': {
       const { mountAbout } = await import('./pages/about.ts');

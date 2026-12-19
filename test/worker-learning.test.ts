@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type ForecastModel, OUTLOOK_METHOD, RAIN_NODES } from '../src/shared/forecast.ts';
 import type { LearnedOutlook } from '../src/shared/learning.ts';
-import { addDays, newPeaks, relearn, type SnapshotGaugeRow, snapshotOf, takeSnapshots } from '../src/worker/learning.ts';
+import { newPeaks, relearn, type SnapshotGaugeRow, snapshotOf, takeSnapshots } from '../src/worker/learning.ts';
+import { addDays } from '../src/shared/status.ts';
 import { computeOutlook } from '../src/worker/outlook.ts';
 import { type SqliteDb, sqliteD1 } from './sqlite-d1.ts';
 

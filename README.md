@@ -9,6 +9,7 @@ Which Scottish whitewater rivers are likely to be running, from live SEPA gauges
 - **Rivers list and map** (`/`, `/map`). 269 sections (232 from the guidebook dataset, 37 more from Where's the Water), each with its headline gauge, current level, trend, a two-day sparkline running on into tomorrow's outlook, and a status: *runnable*, *low*, *high* or *unknown*. Filters (search, region, grade, status, rising, favourites) are kept in the URL and shared by the list and the map.
 - **River pages** (`/river/:slug`). A gauge board showing the level against the paddling band and the paddler steps, a level graph (1 day to 30 days) with rain bars, the forecast rain and the level outlook, a 48-hour rain chart, the weather, how often the current level is reached, every linked gauge, and community reports.
 - **Level outlook.** Where each gauge's daily peak is likely to be tomorrow and the day after, with a likely range, for gauges whose model passed testing. Other gauges show a direction only. A daily job checks the outlooks against what the rivers did and corrects each gauge over time (below).
+- **Forecast accuracy** (`/accuracy`). How close the last 30 days of outlooks came to the level at 10:00 on the day and to the day's peak, one and two days ahead, overall and gauge by gauge.
 - **Dam releases** (`/releases`). Every release in SSE's freshet schedule, which SEPA publishes each year, refreshed daily.
 - **Falls of Lora** (`/falls-of-lora`). Ebb windows predicted from a harmonic tide model fitted to SEPA's Oban tide gauge.
 - **Community reports.** "Paddled it?" on each river page: how it was, at what time, with votes and flags. Enough reports set a community band.
@@ -41,12 +42,12 @@ The 07:22 job is scheduled at both 06:22 and 07:22 UTC (`22 6,7 * * *`) and only
 
 | Path | What |
 |---|---|
-| `src/worker/` | Worker: routes and crons (`index.ts`), D1 to API objects (`data.ts`), SEPA polling (`poll.ts`), outlooks (`outlook.ts`), outlook learning (`learning.ts`), community reports (`community.ts`), dam releases (`freshets.ts`, `schedules.ts`), weather and rain (`weather.ts`), edge cache (`edgecache.ts`), feedback (`feedback.ts`), chat guardrails (`guard.ts`) and chat (`chat/`) |
+| `src/worker/` | Worker: routes and crons (`index.ts`), D1 to API objects (`data.ts`), SEPA polling (`poll.ts`), outlooks (`outlook.ts`), outlook learning (`learning.ts`), the Accuracy page's figures (`accuracy.ts`), community reports (`community.ts`), dam releases (`freshets.ts`, `schedules.ts`), weather and rain (`weather.ts`), edge cache (`edgecache.ts`), feedback (`feedback.ts`), chat guardrails (`guard.ts`) and chat (`chat/`) |
 | `src/shared/` | Code shared by the Worker, browser and scripts: API types, SEPA client, status rules, level-duration curves, outlook models and learning, community bands, tides, freshet spreadsheet reader, OS grid → WGS84 |
 | `src/client/`, `index.html` | Browser app: pages (`pages/`), gauge board, graph, sparkline, rain chart, map, filters |
 | `public/` | Icons, fonts, web manifest, service worker, the pre-paint theme script (`theme-init.js`) and the security headers for static assets (`_headers`: CSP and friends; update its CSP when the browser starts loading from a new origin) |
 | `scripts/` | Offline data pipeline and reports (below) |
-| `migrations/` | D1 schema (0001–0013) |
+| `migrations/` | D1 schema |
 | `test/` | Vitest unit and Worker tests |
 | `data/gauges.json` | SEPA gauge snapshot (OGL) |
 | `data/gauge-durations.json` | Level-duration curves from three years of SEPA daily maxima |
@@ -71,6 +72,7 @@ The 07:22 job is scheduled at both 06:22 and 07:22 UTC (`22 6,7 * * *`) and only
 | `GET /api/gauges/:no/history?period=P1D\|P2D\|P7D\|P30D` | Level history from SEPA |
 | `GET /api/gauges/:no/rain?period=…` | Hourly rain at the gauge, past and forecast |
 | `GET /api/weather?lat&lon` | Forecast (Scotland only) |
+| `GET /api/accuracy`, `GET /api/accuracy/:station` | Forecast accuracy: every gauge, and one gauge day by day |
 | `GET /api/releases`, `GET /api/tides/lora` | Dam releases; Falls of Lora ebbs |
 | `GET/POST /api/sections/:slug/reports`, `POST /api/community/verify`, `POST /api/reports/:id/vote`, `POST /api/reports/:id/flag`, `DELETE /api/reports/:id` | Community reports |
 | `POST /api/feedback` | Feedback form |
@@ -119,6 +121,18 @@ Each snapshot records which predictor made it (`OUTLOOK_METHOD` in `src/shared/f
 ```sh
 npm run data:learning     # per gauge: checked days, live skill, range coverage, and what has been switched on
 ```
+
+### Forecast accuracy, and refining the forecast
+
+The same 07:22 job also fills in each gauge's level at 10:00 UK time on the days earlier outlooks were for (`actual10_t1`, `actual10_t2`, from SEPA's 15-minute readings) and works out the Accuracy page (`src/worker/accuracy.ts`, scoring in `src/shared/accuracy.ts`). Outlooks are scored as shown on the site, against two things: the **10:00 level**, which is what matters to someone deciding whether to go, and the **day's peak**, which is what the models are fitted to predict. A peak is never below the 10:00 level, so outlooks lean high against 10:00 by design: judge the models on the peak.
+
+To work on the forecast, start with:
+
+```sh
+npm run data:accuracy     # prints where the outlook goes wrong, and writes every checked outlook to data/private/forecast-accuracy.csv
+```
+
+It breaks the misses down by method, lead, rain forecast, how good the rain forecast was, what the river was doing, and gauge; the columns are described at the top of `scripts/accuracy-report.ts`. Compare only outlooks made by the same method, and check a refit with `scripts/replay-outlooks.ts` before shipping it. `scripts/backfill-ten-oclock.ts` fills in 10:00 levels older than the 8 days the daily job looks back.
 
 ## Community level reports
 

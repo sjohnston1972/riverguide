@@ -3,6 +3,8 @@
 import type {
   CommunityReport,
   CommunityReports,
+  ForecastAccuracy,
+  GaugeAccuracy,
   LevelHistory,
   LoraOverview,
   NewReport,
@@ -114,6 +116,8 @@ export const api = {
   lora: cached<LoraOverview>(15 * 60_000, () => getJson('/api/tides/lora')),
   // Worked out once a day.
   outlookAccuracy: cached<OutlookAccuracy>(60 * 60_000, () => getJson('/api/outlook/accuracy')),
+  forecastAccuracy: cached<ForecastAccuracy>(30 * 60_000, () => getJson('/api/accuracy')),
+  gaugeAccuracy: (stationNo: string): Promise<GaugeAccuracy> => getJson(`/api/accuracy/${encodeURIComponent(stationNo)}`),
 
   section(slug: string, force = false): Promise<SectionDetail> {
     const hit = detailCache.get(slug);

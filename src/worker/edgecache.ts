@@ -11,6 +11,8 @@ export const releasesKey = () => new Request(`${ORIGIN}/releases`);
 export const loraKey = () => new Request(`${ORIGIN}/tides/lora`);
 export const sectionsKey = () => new Request(`${ORIGIN}/sections`);
 export const accuracyKey = () => new Request(`${ORIGIN}/outlook/accuracy`);
+export const forecastAccuracyKey = () => new Request(`${ORIGIN}/accuracy`);
+export const gaugeAccuracyKey = (station: string) => new Request(`${ORIGIN}/accuracy/${encodeURIComponent(station)}`);
 export const sectionKey = (slug: string) => new Request(`${ORIGIN}/sections/${encodeURIComponent(slug)}`);
 
 async function etagOf(text: string): Promise<string> {

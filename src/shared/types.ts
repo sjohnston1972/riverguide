@@ -262,6 +262,54 @@ export interface OutlookAccuracy {
   at: string;
 }
 
+/** How a set of forecasts did against what the rivers did (shared/accuracy.ts). Metres and shares (0-1). */
+export interface AccuracyStats {
+  /** Forecasts checked. */
+  n: number;
+  /** Median size of the miss. */
+  miss: number;
+  /** Median of forecast minus actual: positive when the forecast tends to be too high. */
+  bias: number;
+  /** Shares more than 10 cm too high, within 10 cm, and more than 10 cm too low. */
+  high: number;
+  close: number;
+  low: number;
+  /** Share where the river landed inside the likely range. */
+  inside: number;
+  /** Share closer than "the same as when the forecast was made". */
+  beat_same: number;
+}
+
+/** What a forecast is checked against: the level at 10:00 UK time, or the day's peak (what the model predicts). */
+export type AccuracyTarget = 'ten' | 'peak';
+/** How far ahead: the next day (t1) or the day after (t2). */
+export type AccuracyLead = 't1' | 't2';
+export type ByLeadAndTarget<T> = Record<AccuracyLead, Record<AccuracyTarget, T>>;
+
+/** The Accuracy page (worker/accuracy.ts). */
+export interface ForecastAccuracy {
+  at: string;
+  /** Days the totals and gauges cover, ending yesterday (the day the forecast was for). */
+  days: number;
+  totals: ByLeadAndTarget<AccuracyStats | null>;
+  /**
+   * Each day, oldest first, over a longer stretch than the totals: the typical miss across all gauges,
+   * and what it would have been for "the same as when the forecast was made" (so a wet day reads as one).
+   */
+  daily: Array<{ day: string; miss: ByLeadAndTarget<number | null>; same: ByLeadAndTarget<number | null> }>;
+  /** Days from which a changed forecasting method made the next-day forecasts. */
+  method_changes: string[];
+  gauges: Array<{ station_no: string; name: string; river: string | null } & ByLeadAndTarget<Pick<AccuracyStats, 'n' | 'miss' | 'bias'> | null>>;
+}
+
+/** One gauge, day by day: what was forecast for each day and what happened (Accuracy page). */
+export interface GaugeAccuracy {
+  station_no: string;
+  name: string;
+  river: string | null;
+  days: Array<{ day: string; t1: LevelRange | null; t2: LevelRange | null; ten: number | null; peak: number | null }>;
+}
+
 export interface PublicConfig {
   turnstile_site_key: string | null;
   chat_enabled: boolean;

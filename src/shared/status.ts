@@ -132,6 +132,13 @@ export function ukToday(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+/** A UK date (YYYY-MM-DD) moved by whole days. */
+export function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 /**
  * Converts thresholds expressed relative to a gauge's typical range
  * (0 = median annual minimum, 1 = median annual maximum) into metres.

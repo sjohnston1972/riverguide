@@ -2,8 +2,9 @@ import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { OutlookAccuracy, PublicConfig } from '../shared/types.ts';
 import { UpstreamError } from '../shared/upstream.ts';
+import { getForecastAccuracy, gaugeAccuracy } from './accuracy.ts';
 import { getGauge, getSection, listSections, weatherPoint } from './data.ts';
-import { accuracyKey, cachedJson, loraKey, purgeSections, releasesKey, sectionKey, sectionsKey } from './edgecache.ts';
+import { accuracyKey, cachedJson, forecastAccuracyKey, gaugeAccuracyKey, loraKey, purgeSections, releasesKey, sectionKey, sectionsKey } from './edgecache.ts';
 import { type AppEnv, flag } from './env.ts';
 import {
   SESSION_COOKIE,
@@ -100,6 +101,14 @@ app.get('/api/config', (c) => {
   return c.json(body);
 });
 
+const limitPublicReads = async (c: Context<HonoEnv>, next: () => Promise<void>) => {
+  const limiter = c.env.PUBLIC_READ_LIMITER;
+  if (!(await limiter.limit({ key: ipNetwork(c.req.header('cf-connecting-ip') ?? 'local') })).success) {
+    return c.json({ error: 'rate', message: 'Slow down a little and try again in a minute.' }, 429);
+  }
+  await next();
+};
+
 // Section list and pages: edge-cached and purged when a poll, a community report or the release schedule
 // changes them; browsers always revalidate (ETag), since statuses can change at any of those moments.
 app.get('/api/sections', async (c) => {
@@ -115,6 +124,18 @@ app.get('/api/outlook/accuracy', async (c) => {
   return res ?? c.json({ error: 'Not found' }, 404);
 });
 
+// The Accuracy page: every gauge's figures (worked out by the 07:22 job), and one gauge day by day.
+app.get('/api/accuracy', limitPublicReads, async (c) => {
+  return (await cachedJson(c.req.raw, forecastAccuracyKey(), 1800, c.executionCtx as ExecutionContext, () => getForecastAccuracy(c.env.DB)))!;
+});
+
+app.get('/api/accuracy/:no', limitPublicReads, async (c) => {
+  const no = c.req.param('no');
+  if (!no || !/^\w{1,20}$/.test(no)) return c.json({ error: 'Not found' }, 404);
+  const res = await cachedJson(c.req.raw, gaugeAccuracyKey(no), 1800, c.executionCtx as ExecutionContext, () => gaugeAccuracy(c.env.DB, no), 300);
+  return res ?? c.json({ error: 'Not found' }, 404);
+});
+
 app.get('/api/releases', async (c) => {
   return (await cachedJson(c.req.raw, releasesKey(), 300, c.executionCtx as ExecutionContext, () => releasesOverview(c.env.DB)))!;
 });
@@ -122,14 +143,6 @@ app.get('/api/releases', async (c) => {
 app.get('/api/tides/lora', async (c) => {
   return (await cachedJson(c.req.raw, loraKey(), 900, c.executionCtx as ExecutionContext, async () => loraOverview(60)))!;
 });
-
-const limitPublicReads = async (c: Context<HonoEnv>, next: () => Promise<void>) => {
-  const limiter = c.env.PUBLIC_READ_LIMITER;
-  if (!(await limiter.limit({ key: ipNetwork(c.req.header('cf-connecting-ip') ?? 'local') })).success) {
-    return c.json({ error: 'rate', message: 'Slow down a little and try again in a minute.' }, 429);
-  }
-  await next();
-};
 
 app.get('/api/sections/:slug', limitPublicReads, async (c) => {
   const slug = c.req.param('slug');

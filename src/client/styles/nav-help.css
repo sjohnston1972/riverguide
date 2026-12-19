@@ -1,4 +1,4 @@
-/* Narrow screens: About is a "?" in a ring after the main tabs. */
+/* Narrow screens: after the main tabs, Accuracy is a target and About a "?" in a ring. */
 .nav-short.nav-help {
   display: none;
   place-items: center;
@@ -11,9 +11,31 @@
   line-height: 1;
 }
 
-@media (max-width: 520px) {
+/* Wide enough for six tabs spelled out beside the name: 680 px. */
+@media (max-width: 680px) {
+  .nav-long {
+    display: none;
+  }
+
+  .nav-short {
+    display: inline;
+  }
+
+  .nav-link {
+    padding: 0 7px;
+  }
+
   .nav-short.nav-help {
     display: inline-grid;
+  }
+
+  .nav-short.nav-target {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .site-nav {
+    gap: 0;
   }
 }
 

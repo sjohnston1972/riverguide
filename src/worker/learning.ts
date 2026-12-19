@@ -8,8 +8,9 @@ import { parseJson } from '../shared/json.ts';
 import { type CheckedDay, learnOutlook, type LearnedOutlook, MIN_TRAIN, WINDOW } from '../shared/learning.ts';
 import { type StoredRecent, waterDayPeaks } from '../shared/recent.ts';
 import { fetchDayMaxIds, fetchSeriesValues } from '../shared/sepa.ts';
-import { dayChange, isStale, ukToday } from '../shared/status.ts';
+import { addDays, dayChange, isStale, ukToday } from '../shared/status.ts';
 import type { GaugeOutlook, OutlookAccuracy } from '../shared/types.ts';
+import { checkTenOClock, storeForecastAccuracy } from './accuracy.ts';
 import type { StoredRain } from './outlook.ts';
 
 const SEPA_BATCH = 150;
@@ -21,13 +22,6 @@ const CHECK_DAYS = 8;
  * was recorded: at 07:22 the newest daily peak SEPA has published is the one from two days before.
  */
 export const PEAK_KNOWN_AFTER_DAYS = 2;
-
-/** A UK date (YYYY-MM-DD) moved by whole days. */
-export function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
 
 export interface SnapshotGaugeRow {
   station_no: string;
@@ -64,6 +58,10 @@ export interface Snapshot {
   shown_t1: number | null;
   shown_t1_lo: number | null;
   shown_t1_hi: number | null;
+  /** The day after as the site showed it; null without numbers or when that figure is left out. */
+  shown_t2: number | null;
+  shown_t2_lo: number | null;
+  shown_t2_hi: number | null;
 }
 
 /** Today's snapshot for a gauge, or null without a fresh level or today's rain (when there is no outlook either). */
@@ -78,7 +76,9 @@ export function snapshotOf(row: SnapshotGaugeRow, now: Date): Snapshot | null {
   const p = model?.usable && model.levels ? predictOutlook(model, row.level, rain, dc ?? 0, peaks) : null;
   const shown = parseJson<GaugeOutlook>(row.outlook);
   // Only today's: an outlook left over from before midnight was about a different tomorrow.
-  const shownT1 = shown?.basis === 'model' && shown.at && ukToday(new Date(shown.at)) === today ? shown.tomorrow : null;
+  const current = shown?.basis === 'model' && shown.at && ukToday(new Date(shown.at)) === today;
+  const shownT1 = current ? shown.tomorrow : null;
+  const shownT2 = current ? shown.day_after : null;
   return {
     station_no: row.station_no,
     issued_day: today,
@@ -100,6 +100,9 @@ export function snapshotOf(row: SnapshotGaugeRow, now: Date): Snapshot | null {
     shown_t1: shownT1?.level ?? null,
     shown_t1_lo: shownT1?.lo ?? null,
     shown_t1_hi: shownT1?.hi ?? null,
+    shown_t2: shownT2?.level ?? null,
+    shown_t2_lo: shownT2?.lo ?? null,
+    shown_t2_hi: shownT2?.hi ?? null,
   };
 }
 
@@ -123,11 +126,13 @@ export async function takeSnapshots(db: D1Database, now: Date): Promise<number> 
         db
           .prepare(
             `INSERT OR IGNORE INTO outlook_snapshots (station_no, issued_day, issued_at, level_now, day_change, rain_today, rain_tomorrow, rain_day_after,
-               shown_basis, shown_direction, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, method, shown_t1, shown_t1_lo, shown_t1_hi)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               shown_basis, shown_direction, t1, t1_lo, t1_hi, t2, t2_lo, t2_hi, method, shown_t1, shown_t1_lo, shown_t1_hi,
+               shown_t2, shown_t2_lo, shown_t2_hi)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(s.station_no, s.issued_day, s.issued_at, s.level_now, s.day_change, s.rain_today, s.rain_tomorrow, s.rain_day_after,
-            s.shown_basis, s.shown_direction, s.t1, s.t1_lo, s.t1_hi, s.t2, s.t2_lo, s.t2_hi, s.method, s.shown_t1, s.shown_t1_lo, s.shown_t1_hi),
+            s.shown_basis, s.shown_direction, s.t1, s.t1_lo, s.t1_hi, s.t2, s.t2_lo, s.t2_hi, s.method, s.shown_t1, s.shown_t1_lo, s.shown_t1_hi,
+            s.shown_t2, s.shown_t2_lo, s.shown_t2_hi),
       );
     }
     // This morning's "yesterday" is the rain that fell on the day of yesterday's snapshot and the day after the one before.
@@ -320,11 +325,16 @@ export async function runDailyLearning(db: D1Database, now = new Date()): Promis
     console.error('outlook check failed', e);
     return 0;
   });
+  const ten = await checkTenOClock(db, now).catch((e) => {
+    console.error('10:00 level check failed', e);
+    return 0;
+  });
   const learned = await relearn(db, now);
+  await storeForecastAccuracy(db, now).catch((e) => console.error('forecast accuracy failed', e));
   const accuracy = await storeAccuracy(db, now).catch((e) => {
     console.error('outlook accuracy failed', e);
     return null;
   });
-  return `${taken} outlooks saved, ${checked} checked, ${learned} gauges' corrections changed` +
+  return `${taken} outlooks saved, ${checked} checked, ${ten} levels at 10:00, ${learned} gauges' corrections changed` +
     (accuracy ? `, accuracy ${Math.round(accuracy.inside * 100)}% inside over ${accuracy.checked}` : '');
 }

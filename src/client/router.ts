@@ -6,6 +6,7 @@ export type Route =
   | { name: 'river'; slug: string; search: string }
   | { name: 'releases'; search: string }
   | { name: 'lora'; search: string }
+  | { name: 'accuracy'; search: string }
   | { name: 'about'; search: string }
   | { name: 'notfound'; search: string };
 
@@ -15,6 +16,7 @@ export function matchRoute(pathname: string, search = ''): Route {
   if (path === '/map') return { name: 'map', search };
   if (path === '/releases') return { name: 'releases', search };
   if (path === '/falls-of-lora') return { name: 'lora', search };
+  if (path === '/accuracy') return { name: 'accuracy', search };
   if (path === '/about') return { name: 'about', search };
   const m = /^\/river\/([a-z0-9-]{1,120})$/i.exec(path);
   if (m) return { name: 'river', slug: m[1].toLowerCase(), search };

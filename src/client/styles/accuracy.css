@@ -1,0 +1,268 @@
+/* ---------- Accuracy: the forecast against what the rivers did ---------- */
+.acc-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.acc-choice-label {
+  margin-right: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.acc-note {
+  max-width: 68ch;
+  margin-top: -8px;
+  font-size: 0.95rem;
+}
+
+.acc-big strong {
+  font: 700 2.5rem/1.1 var(--font-display);
+}
+
+/* One bar split into too high, close and too low. Only "close" carries the colour. */
+.acc-split {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+}
+
+.acc-split span {
+  flex-basis: 0;
+  min-width: 3px;
+}
+
+.acc-split span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.acc-split span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.acc-high {
+  background: var(--ink-3);
+}
+
+.acc-close {
+  background: var(--loch);
+}
+
+.acc-low {
+  background: var(--rule-strong);
+}
+
+.acc-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.95rem;
+}
+
+.acc-key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+.acc-card .muted {
+  font-size: 0.95rem;
+}
+
+.acc-card .acc-n {
+  font-size: 0.85rem;
+}
+
+/* ---------- Every gauge ---------- */
+.acc-page .search-input {
+  padding: 0 12px;
+}
+
+@media (max-width: 520px) {
+  .acc-choice-label {
+    flex-basis: 100%;
+  }
+}
+
+/* ---------- One-slot-per-day charts (daychart.ts) ---------- */
+/* The chart is drawn to its container's width, so nothing here may grow to fit the chart. */
+.acc-page .sched-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.daychart-plot {
+  height: 220px;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.daychart-plot svg {
+  display: block;
+}
+
+.daychart-readout {
+  min-height: 1.55em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.daychart-grid {
+  stroke: var(--rule);
+}
+
+.daychart-tick {
+  fill: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.daychart-cursor {
+  stroke: var(--rule-strong);
+  stroke-width: 1.5;
+}
+
+.acc-line {
+  fill: none;
+  stroke: var(--loch);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.acc-same {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.acc-end {
+  fill: var(--loch);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.acc-change {
+  stroke: var(--rule-strong);
+  stroke-width: 1.5;
+}
+
+.acc-range {
+  fill: var(--loch-tint);
+}
+
+.acc-gap {
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+}
+
+.acc-forecast {
+  fill: var(--surface);
+  stroke: var(--loch);
+  stroke-width: 2;
+}
+
+.acc-actual {
+  fill: var(--ink);
+}
+
+.acc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+
+.acc-legend i {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+
+.acc-legend .k-forecast {
+  border: 2px solid var(--loch);
+}
+
+.acc-legend .k-actual {
+  background: var(--ink);
+}
+
+.acc-legend .k-miss,
+.acc-legend .k-same {
+  width: 18px;
+  height: 0;
+  border-radius: 0;
+  border-top: 2px solid var(--loch);
+  vertical-align: middle;
+}
+
+.acc-legend .k-same {
+  border-top: 2px dashed var(--ink-3);
+}
+
+.acc-legend .k-range {
+  border-radius: 2px;
+  background: var(--loch-tint);
+  border: 1px solid var(--rule-strong);
+}
+
+.acc-figures {
+  margin-top: 8px;
+}
+
+.acc-figures summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--loch);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.acc-scroll {
+  overflow-x: auto;
+}
+
+.acc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.acc-table th,
+.acc-table td {
+  padding: 6px 8px 6px 0;
+  border-top: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.acc-table td:not(:last-child) {
+  white-space: nowrap;
+}
+
+.acc-table thead th {
+  border-top: 0;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.acc-table tbody th {
+  font-weight: 400;
+}
+
+.acc-table .link-btn {
+  padding: 4px 0;
+  margin: -4px 0;
+  text-align: left;
+}

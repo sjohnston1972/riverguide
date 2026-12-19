@@ -5,15 +5,8 @@
 // Usage: npm run data:learning            (production D1)
 //        npm run data:learning -- --local (local dev D1)
 
-import { execSync } from 'node:child_process';
 import type { LearnedOutlook } from '../src/shared/learning.ts';
-
-const where = process.argv.includes('--local') ? '--local' : '--remote';
-
-function query<T>(sql: string): T[] {
-  const out = execSync(`npx wrangler d1 execute riverguide ${where} --json --command "${sql.replace(/\s+/g, ' ')}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-  return (JSON.parse(out) as Array<{ results: T[] }>)[0].results;
-}
+import { d1Query } from './d1-query.ts';
 
 interface Row {
   station_no: string;
@@ -29,7 +22,7 @@ interface Row {
   rain_fell: number | null;
 }
 
-const rows = query<Row>(`
+const rows = d1Query<Row>(`
   SELECT s.station_no, g.name, g.learned, count(*) AS snapshots,
          sum(s.actual_t1 IS NOT NULL AND s.t1 IS NOT NULL) AS checked,
          sum(s.actual_t1 BETWEEN s.t1_lo AND s.t1_hi) AS inside,
@@ -41,7 +34,7 @@ const rows = query<Row>(`
   FROM outlook_snapshots s JOIN gauges g USING (station_no)
   GROUP BY s.station_no ORDER BY checked DESC, g.name`);
 
-const days = query<{ first: string | null; last: string | null; n: number }>('SELECT min(issued_day) AS first, max(issued_day) AS last, count(DISTINCT issued_day) AS n FROM outlook_snapshots')[0];
+const days = d1Query<{ first: string | null; last: string | null; n: number }>('SELECT min(issued_day) AS first, max(issued_day) AS last, count(DISTINCT issued_day) AS n FROM outlook_snapshots')[0];
 console.log(`Snapshots: ${days.n} days (${days.first ?? '-'} to ${days.last ?? '-'}), ${rows.length} gauges.\n`);
 
 const f = (v: number | null | undefined, d = 3) => (v == null ? '-' : v.toFixed(d));
