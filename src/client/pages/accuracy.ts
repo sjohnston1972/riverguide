@@ -35,7 +35,7 @@ export function missText(m: number): string {
 /** "12 cm too high", "spot on": a forecast minus the actual level. */
 export const missPhrase = (m: number) => (Math.abs(m) < 0.005 ? 'spot on' : `${missText(m)} too ${m > 0 ? 'high' : 'low'}`);
 /** The difference between two levels as they are shown (to the centimetre), so the sum adds up on the page. */
-const shownMiss = (forecast: number, actual: number) => missPhrase((Math.round(forecast * 100) - Math.round(actual * 100)) / 100);
+export const shownMiss = (forecast: number, actual: number) => missPhrase(Number(forecast.toFixed(2)) - Number(actual.toFixed(2)));
 const leanText = (bias: number) => (Math.abs(bias) < EVEN_M ? 'Neither way' : `Too ${bias > 0 ? 'high' : 'low'} by ${missText(bias)}`);
 const gaugeName = (g: Pick<GaugeRow, 'name' | 'river'>) => (g.river && !normalize(g.name).includes(normalize(g.river)) ? `${g.river} at ${g.name}` : g.name);
 
