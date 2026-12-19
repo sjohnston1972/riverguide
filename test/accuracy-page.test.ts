@@ -17,7 +17,7 @@ const one: GaugeAccuracy = { station_no: '2', name: 'Big', river: 'Nith', days: 
 const gaugeAccuracy = vi.fn(async (_no: string) => one);
 vi.mock('../src/client/api.ts', () => ({ api: { forecastAccuracy: async () => data, gaugeAccuracy: (no: string) => gaugeAccuracy(no) } }));
 
-import { missPhrase, missText, mountAccuracy, shownMiss } from '../src/client/pages/accuracy.ts';
+import { heatBand, missPhrase, missText, mountAccuracy, shownMiss } from '../src/client/pages/accuracy.ts';
 import { niceStep } from '../src/client/daychart.ts';
 import { matchRoute } from '../src/client/router.ts';
 
@@ -40,8 +40,12 @@ it('words misses plainly', () => {
   expect([missText(0.002), missText(0.07), missText(-0.4), missText(1.234)]).toEqual(['under 1 cm', '7 cm', '40 cm', '1.23 m']);
   expect([missPhrase(0.15), missPhrase(-0.08), missPhrase(0)]).toEqual(['15 cm too high', '8 cm too low', 'spot on']);
   // Shown as 1.10 m and 1.88 m (toFixed rounds 1.105 down).
-  expect(shownMiss(1.105, 1.876)).toBe('78 cm too low');
+  expect(missPhrase(shownMiss(1.105, 1.876))).toBe('78 cm too low');
   expect([niceStep(0.3), niceStep(1), niceStep(4)].map((s) => Number(s.toFixed(3)))).toEqual([0.1, 0.5, 1]);
+});
+
+it('heats up with the size of the miss, high or low, in step with the centimetres shown', () => {
+  expect([0, 0.054, 0.056, -0.1, 0.11, 0.2, -0.4, 0.41, 2].map(heatBand)).toEqual([1, 1, 2, 2, 3, 3, 4, 5, 5]);
 });
 
 it('opens on the 10am level, with the biggest miss first and charted', async () => {

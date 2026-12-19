@@ -21,6 +21,26 @@ const TARGET_NOTE: Record<AccuracyTarget, string> = {
   ten: 'The forecast is of each day’s highest level, which can come at any hour. So it tends to sit above the level at 10am, most of all on wet days.',
   peak: 'The highest level from 9am on the day to 9am the next: this is what the forecast is trying to predict. SEPA publishes it about two days later.',
 };
+/** Heat bands by the size of the miss (m): green for the closest, through yellow, to red for over 40 cm. */
+const HEAT_TO = [0.05, 0.1, 0.2, 0.4];
+/** 1 (green) to 5 (red); judged on whole centimetres, as misses are shown. */
+export function heatBand(miss: number): number {
+  const cm = Math.round(Math.abs(miss) * 100);
+  const i = HEAT_TO.findIndex((to) => cm <= Math.round(to * 100));
+  return (i < 0 ? HEAT_TO.length : i) + 1;
+}
+const heatClass = (miss: number) => `heat-${heatBand(miss)}`;
+
+function heatKey(): HTMLElement {
+  const names = [...HEAT_TO.map((to) => `${Math.round(to * 100)} cm`), 'more'];
+  return h(
+    'p',
+    { class: 'heat-key' },
+    h('span', null, 'Out by up to'),
+    names.map((name, i) => h('span', null, h('i', { class: `heat-${i + 1}` }), name)),
+  );
+}
+
 /** A lean smaller than this (m) is not worth mentioning. */
 const EVEN_M = 0.02;
 const ROWS_SHOWN = 12;
@@ -35,8 +55,8 @@ export function missText(m: number): string {
 /** "12 cm too high", "spot on": a forecast minus the actual level. */
 export const missPhrase = (m: number) => (Math.abs(m) < 0.005 ? 'spot on' : `${missText(m)} too ${m > 0 ? 'high' : 'low'}`);
 /** The difference between two levels as they are shown (to the centimetre), so the sum adds up on the page. */
-export const shownMiss = (forecast: number, actual: number) => missPhrase(Number(forecast.toFixed(2)) - Number(actual.toFixed(2)));
-const leanText = (bias: number) => (Math.abs(bias) < EVEN_M ? 'Neither way' : `Too ${bias > 0 ? 'high' : 'low'} by ${missText(bias)}`);
+export const shownMiss = (forecast: number, actual: number) => Number(forecast.toFixed(2)) - Number(actual.toFixed(2));
+const leanText = (bias: number) => (Math.abs(bias) < EVEN_M ? 'Neither way' : `${missText(bias)} ${bias > 0 ? 'high' : 'low'}`);
 const gaugeName = (g: Pick<GaugeRow, 'name' | 'river'>) => (g.river && !normalize(g.name).includes(normalize(g.river)) ? `${g.river} at ${g.name}` : g.name);
 
 function segmented<T extends string>(label: string, options: Array<[T, string]>, value: T, onPick: (v: T) => void): HTMLElement {
@@ -59,9 +79,9 @@ function summaryCard(lead: AccuracyLead, s: AccuracyStats | null): HTMLElement {
     'section',
     { class: 'sched-card acc-card' },
     h('h2', null, LEAD_LABEL[lead]),
-    h('p', { class: 'acc-big' }, h('strong', null, missText(s.miss)), ' typical miss'),
+    h('p', { class: 'acc-big' }, h('strong', { class: `heat-cell ${heatClass(s.miss)}` }, missText(s.miss)), ' typical miss'),
     h('div', { class: 'acc-split', 'aria-hidden': 'true' }, part('acc-high', s.high), part('acc-close', s.close), part('acc-low', s.low)),
-    h('ul', { class: 'acc-key' }, key('acc-high', s.high, 'too high'), key('acc-close', s.close, 'within 10 cm'), key('acc-low', s.low, 'too low')),
+    h('ul', { class: 'acc-key' }, key('acc-high', s.high, '▲ too high'), key('acc-close', s.close, 'within 10 cm'), key('acc-low', s.low, '▼ too low')),
     h('p', { class: 'muted' }, `The river landed inside the likely range ${pct(s.inside)} of the time (the aim is 80%).`),
     h('p', { class: 'muted' }, `The forecast beat simply saying “no change” ${pct(s.beat_same)} of the time.`),
     h('p', { class: 'muted acc-n' }, `${s.n.toLocaleString('en-GB')} forecasts checked`),
@@ -90,9 +110,17 @@ function trendChart(data: ForecastAccuracy, lead: AccuracyLead, target: Accuracy
         );
       }
       svg.append(svgEl('path', { class: 'acc-same', d: `M${points.map((p, i) => `${x(i)},${y(p.same)}`).join('L')}` }));
+      // The line takes the colour of the height it is at: one gradient up the chart, a hard step at each band.
+      const top = Math.max(HEAT_TO[HEAT_TO.length - 1] + 0.01, ...points.map((p) => p.miss));
+      const gradient = svgEl('linearGradient', { id: 'acc-heat', gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: y(0), y2: y(top) });
+      [0, ...HEAT_TO].forEach((from, i) => {
+        const to = HEAT_TO[i] ?? top;
+        for (const at of [from, to]) gradient.append(svgEl('stop', { class: `heat-${i + 1}`, offset: at / top }));
+      });
+      svg.append(gradient);
       svg.append(svgEl('path', { class: 'acc-line', d: `M${points.map((p, i) => `${x(i)},${y(p.miss)}`).join('L')}` }));
       const last = points.length - 1;
-      svg.append(svgEl('circle', { class: 'acc-end', cx: x(last), cy: y(points[last].miss), r: 4 }));
+      svg.append(svgEl('circle', { class: `acc-end ${heatClass(points[last].miss)}`, cx: x(last), cy: y(points[last].miss), r: 4 }));
     },
   });
 }
@@ -107,15 +135,16 @@ function gaugeChart(g: GaugeAccuracy, lead: AccuracyLead, target: AccuracyTarget
     max: Math.max(...all),
     tick: (v, step) => `${v.toFixed(step < 0.1 ? 2 : 1)} m`,
     label: `Forecast and actual level each day, ${LEAD_LABEL[lead]}.`,
-    readout: (i) => `${dayLabel(days[i].day)}: forecast ${formatLevel(days[i].forecast.level)}, actual ${formatLevel(days[i].actual)}: ${shownMiss(days[i].forecast.level, days[i].actual)}`,
+    readout: (i) => `${dayLabel(days[i].day)}: forecast ${formatLevel(days[i].forecast.level)}, actual ${formatLevel(days[i].actual)}: ${missPhrase(shownMiss(days[i].forecast.level, days[i].actual))}`,
     draw: (svg, x, y, box) => {
       const w = Math.min(14, Math.max(3, box.slot * 0.6));
       const r = Math.min(4.5, Math.max(2.5, box.slot * 0.28));
       days.forEach((d, i) => {
+        const heat = heatClass(shownMiss(d.forecast.level, d.actual));
         svg.append(
           svgEl('rect', { class: 'acc-range', x: x(i) - w / 2, y: y(d.forecast.hi), width: w, height: Math.max(1, y(d.forecast.lo) - y(d.forecast.hi)), rx: 2 }),
-          svgEl('path', { class: 'acc-gap', d: `M${x(i)},${y(d.forecast.level)}V${y(d.actual)}` }),
-          svgEl('circle', { class: 'acc-forecast', cx: x(i), cy: y(d.forecast.level), r }),
+          svgEl('path', { class: `acc-gap ${heat}`, d: `M${x(i)},${y(d.forecast.level)}V${y(d.actual)}` }),
+          svgEl('circle', { class: `acc-forecast ${heat}`, cx: x(i), cy: y(d.forecast.level), r }),
           svgEl('circle', { class: 'acc-actual', cx: x(i), cy: y(d.actual), r }),
         );
       });
@@ -132,7 +161,7 @@ function gaugeChart(g: GaugeAccuracy, lead: AccuracyLead, target: AccuracyTarget
         'table',
         { class: 'acc-table' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Day'), h('th', { scope: 'col' }, 'Forecast'), h('th', { scope: 'col' }, ACTUAL_LABEL[target]), h('th', { scope: 'col' }, 'Forecast was'))),
-        h('tbody', null, [...days].reverse().map((d) => h('tr', null, h('th', { scope: 'row' }, dayLabel(d.day)), h('td', null, formatLevel(d.forecast.level)), h('td', null, formatLevel(d.actual)), h('td', null, shownMiss(d.forecast.level, d.actual))))),
+        h('tbody', null, [...days].reverse().map((d) => h('tr', null, h('th', { scope: 'row' }, dayLabel(d.day)), h('td', null, formatLevel(d.forecast.level)), h('td', null, formatLevel(d.actual)), h('td', null, h('span', { class: `heat-cell ${heatClass(shownMiss(d.forecast.level, d.actual))}` }, missPhrase(shownMiss(d.forecast.level, d.actual))))))),
       ),
     ),
   );
@@ -190,6 +219,7 @@ export function mountAccuracy(container: HTMLElement, route: Route, ctx: AppCtx)
         render();
       }),
       note,
+      heatKey(),
       problem,
       cards,
       body,
@@ -251,6 +281,7 @@ export function mountAccuracy(container: HTMLElement, route: Route, ctx: AppCtx)
           h('span', null, h('i', { class: 'k-actual' }), ACTUAL_LABEL[target]),
           h('span', null, h('i', { class: 'k-range' }), 'Likely range'),
         ),
+        heatKey(),
         c.el,
         c.table,
       );
@@ -263,7 +294,7 @@ export function mountAccuracy(container: HTMLElement, route: Route, ctx: AppCtx)
   function renderTable(): void {
     const rows = ranked().filter((g) => !query || normalize(`${g.river ?? ''} ${g.name}`).includes(query));
     const shown = showAll || query ? rows : rows.slice(0, ROWS_SHOWN);
-    const missCell = (g: GaugeRow, l: AccuracyLead) => h('td', null, g[l][target] ? missText(g[l][target]!.miss) : '–');
+    const missCell = (g: GaugeRow, l: AccuracyLead) => h('td', null, g[l][target] ? h('span', { class: `heat-cell ${heatClass(g[l][target]!.miss)}` }, missText(g[l][target]!.miss)) : '–');
     const pick = (g: GaugeRow) => () => {
       station = g.station_no;
       saveUrl();
@@ -280,7 +311,7 @@ export function mountAccuracy(container: HTMLElement, route: Route, ctx: AppCtx)
             h(
               'table',
               { class: 'acc-table' },
-              h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Gauge'), LEADS.map((l) => h('th', { scope: 'col' }, LEAD_LABEL[l])), h('th', { scope: 'col' }, 'Forecast leans'))),
+              h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Gauge'), LEADS.map((l) => h('th', { scope: 'col' }, LEAD_LABEL[l])), h('th', { scope: 'col' }, 'Leans'))),
               h('tbody', null, shown.map((g) => h('tr', null, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'link-btn', onclick: pick(g) }, gaugeName(g))), LEADS.map((l) => missCell(g, l)), h('td', null, leanText(g[lead][target]!.bias))))),
             ),
           )

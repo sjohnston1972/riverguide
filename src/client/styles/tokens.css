@@ -30,6 +30,13 @@
   --rain: #6a72c9;
   --rain-due: #b4b8e4;
 
+  /* Forecast accuracy: closest to furthest out (accuracy.ts). */
+  --heat-1: #0f7a4c;
+  --heat-2: #5fbf7f;
+  --heat-3: #e0a800;
+  --heat-4: #e0641c;
+  --heat-5: #b0141f;
+
   --font-display: 'Barlow Semi Condensed', 'Arial Narrow', system-ui, sans-serif;
   --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --radius: 10px;
@@ -68,6 +75,11 @@
     --marker-ring: #0f1b20;
     --rain: #9aa2ee;
     --rain-due: #535a8f;
+    --heat-1: #1f9d63;
+    --heat-2: #84d6a5;
+    --heat-3: #f2bd2a;
+    --heat-4: #f0762f;
+    --heat-5: #d42f3c;
     color-scheme: dark;
   }
 }
@@ -101,6 +113,11 @@
   --marker-ring: #0f1b20;
   --rain: #9aa2ee;
   --rain-due: #535a8f;
+  --heat-1: #1f9d63;
+  --heat-2: #84d6a5;
+  --heat-3: #f2bd2a;
+  --heat-4: #f0762f;
+  --heat-5: #d42f3c;
   color-scheme: dark;
 }
 

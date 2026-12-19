@@ -1,4 +1,51 @@
 /* ---------- Accuracy: the forecast against what the rivers did ---------- */
+/* Heat by the size of the miss, green to red. The size is always written out too. */
+.heat-1 {
+  --heat: var(--heat-1);
+}
+
+.heat-2 {
+  --heat: var(--heat-2);
+}
+
+.heat-3 {
+  --heat: var(--heat-3);
+}
+
+.heat-4 {
+  --heat: var(--heat-4);
+}
+
+.heat-5 {
+  --heat: var(--heat-5);
+}
+
+.heat-cell {
+  display: inline-block;
+  padding: 1px 8px;
+  border-left: 4px solid var(--heat);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--heat) 22%, transparent);
+}
+
+.heat-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+
+.heat-key i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  border-radius: 3px;
+  background: var(--heat);
+  vertical-align: -1px;
+}
+
 .acc-choice {
   display: flex;
   flex-wrap: wrap;
@@ -23,7 +70,7 @@
   font: 700 2.5rem/1.1 var(--font-display);
 }
 
-/* One bar split into too high, close and too low. Only "close" carries the colour. */
+/* One bar split into too high, close and too low: green for close, red for both kinds of miss. */
 .acc-split {
   display: flex;
   gap: 2px;
@@ -43,16 +90,13 @@
   border-radius: 0 4px 4px 0;
 }
 
-.acc-high {
-  background: var(--ink-3);
+.acc-high,
+.acc-low {
+  background: var(--heat-5);
 }
 
 .acc-close {
-  background: var(--loch);
-}
-
-.acc-low {
-  background: var(--rule-strong);
+  background: var(--heat-1);
 }
 
 .acc-key {
@@ -89,6 +133,10 @@
 @media (max-width: 520px) {
   .acc-choice-label {
     flex-basis: 100%;
+  }
+
+  .acc-table .heat-cell {
+    padding: 1px 5px;
   }
 }
 
@@ -131,8 +179,8 @@
 
 .acc-line {
   fill: none;
-  stroke: var(--loch);
-  stroke-width: 2;
+  stroke: url(#acc-heat);
+  stroke-width: 3;
   stroke-linejoin: round;
 }
 
@@ -143,8 +191,12 @@
   stroke-dasharray: 5 4;
 }
 
+.acc-page stop {
+  stop-color: var(--heat);
+}
+
 .acc-end {
-  fill: var(--loch);
+  fill: var(--heat);
   stroke: var(--surface);
   stroke-width: 2;
 }
@@ -155,18 +207,18 @@
 }
 
 .acc-range {
-  fill: var(--loch-tint);
+  fill: color-mix(in srgb, var(--rule) 70%, transparent);
 }
 
 .acc-gap {
-  stroke: var(--ink-3);
-  stroke-width: 1.5;
+  stroke: var(--heat);
+  stroke-width: 3.5;
 }
 
 .acc-forecast {
   fill: var(--surface);
-  stroke: var(--loch);
-  stroke-width: 2;
+  stroke: var(--heat);
+  stroke-width: 2.5;
 }
 
 .acc-actual {
@@ -191,7 +243,7 @@
 }
 
 .acc-legend .k-forecast {
-  border: 2px solid var(--loch);
+  border: 2px solid var(--ink-2);
 }
 
 .acc-legend .k-actual {
@@ -203,7 +255,7 @@
   width: 18px;
   height: 0;
   border-radius: 0;
-  border-top: 2px solid var(--loch);
+  border-top: 3px solid var(--heat-1);
   vertical-align: middle;
 }
 
@@ -213,7 +265,7 @@
 
 .acc-legend .k-range {
   border-radius: 2px;
-  background: var(--loch-tint);
+  background: var(--rule);
   border: 1px solid var(--rule-strong);
 }
 
