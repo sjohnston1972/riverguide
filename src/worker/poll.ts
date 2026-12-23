@@ -3,7 +3,7 @@
 import type { ForecastModel } from '../shared/forecast.ts';
 import { parseJson } from '../shared/json.ts';
 import type { LearnedOutlook } from '../shared/learning.ts';
-import { mergeRecent, type StoredRecent, waterDayPeaks } from '../shared/recent.ts';
+import { mergeRecent, RECENT_HOURS, type StoredRecent, waterDayPeaks } from '../shared/recent.ts';
 import { fetchLevelStations, fetchRisingFallingIds, fetchSeriesValues, fetchSeriesWindow, latestAndHourAgo } from '../shared/sepa.ts';
 import { dayChange, gaugeTrend, isStale, ukToday } from '../shared/status.ts';
 import type { GaugeOutlook, LevelHistory } from '../shared/types.ts';
@@ -17,6 +17,9 @@ const RAIN_REFRESH_MS = 55 * 60_000;
 const OUTLOOK_REWRITE_MS = 60 * 60_000;
 /** A gauge's level a day ago is refetched once it is this much older than exactly 24 h before now. */
 const DAY_AGO_REFRESH_MS = 60 * 60_000;
+
+/** How far back a normal poll asks for levels. */
+const LEVELS_PERIOD_MS = 2 * 3_600_000;
 
 /** The gauge columns one poll reads and may rewrite. */
 export interface GaugePollRow {
@@ -135,6 +138,23 @@ async function inBatches<I, T>(label: string, items: I[], size: number, fetchBat
   return { results, failed };
 }
 
+/**
+ * Gauges whose last reading is older than a normal poll reaches back (after an outage at SEPA, or a slow
+ * gauge), grouped by the hour they stopped. Each group is asked for everything since then, so the hourly
+ * levels have no gap, starting an hour early so the level an hour before the last reading is there too.
+ * Gauges silent for longer than the hourly levels go back are left to the normal poll.
+ */
+function catchUpGroups(rows: GaugePollRow[], now: Date): Array<{ from: string; ids: string[] }> {
+  const groups = new Map<number, string[]>();
+  for (const r of rows) {
+    const age = r.level_at ? now.getTime() - Date.parse(r.level_at) : NaN;
+    if (!(age > LEVELS_PERIOD_MS && age <= RECENT_HOURS * 3_600_000)) continue;
+    const hour = Math.floor(Date.parse(r.level_at!) / 3_600_000);
+    groups.set(hour, [...(groups.get(hour) ?? []), r.ts_id]);
+  }
+  return [...groups].map(([hour, ids]) => ({ from: new Date((hour - 1) * 3_600_000).toISOString(), ids }));
+}
+
 export interface PollSummary {
   levels: number;
   empty: number;
@@ -199,13 +219,17 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
 
   const recentDue = rows.filter((r) => r.recent == null).map((r) => r.ts_id);
 
-  const [levelRes, dayRes, flagRes, rainRes, lastDaysRes] = await Promise.all([
+  const catchUp = catchUpGroups(rows, now);
+  const behind = new Set(catchUp.flatMap((g) => g.ids));
+
+  const [levelRes, dayRes, flagRes, rainRes, lastDaysRes, ...catchUpRes] = await Promise.all([
     // Two hours is enough to find the latest reading (SEPA lags up to ~45 min) and the one an hour before it.
-    inBatches('SEPA levels', [...byTs.keys()], BATCH, (ids) => fetchSeriesValues(ids, 'PT2H')),
+    inBatches('SEPA levels', [...byTs.keys()].filter((id) => !behind.has(id)), BATCH, (ids) => fetchSeriesValues(ids, 'PT2H')),
     inBatches('SEPA level a day ago', dayAgoDue, BATCH, (ids) => fetchSeriesWindow(ids, dayFrom, dayTo)),
     inBatches('SEPA rising/falling', [...byRfTs.keys()], BATCH, (ids) => fetchSeriesValues(ids, 'PT1H')),
     rainFetch.length ? inBatches('Open-Meteo rain', rainFetch, RAIN_BATCH, (cells) => fetchRain(cells, now)) : Promise.resolve(null),
     inBatches('SEPA last two days', recentDue, BATCH, (ids) => fetchSeriesValues(ids, 'P2D')),
+    ...catchUp.map((g) => inBatches('SEPA levels since the last reading', g.ids, BATCH, (ids) => fetchSeriesWindow(ids, g.from, now.toISOString()))),
   ]);
 
   const fetched: PollFetched = { levels: new Map(), dayAgo, flags: new Map(), rain: new Map(), readings: new Map() };
@@ -219,7 +243,7 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
     if (trendModels.has(station)) fromRecent(station, mergeRecent(null, s.points));
   }
   let empty = 0;
-  for (const s of levelRes.results) {
+  for (const s of [levelRes, ...catchUpRes].flatMap((r) => r.results)) {
     const station = byTs.get(s.ts_id);
     if (!station) continue;
     const { latest, hourAgo } = latestAndHourAgo(s.points);
@@ -263,7 +287,7 @@ export async function pollReadings(db: D1Database, now = new Date()): Promise<Po
     levels: fetched.levels.size,
     empty,
     written: stmts.length,
-    failedBatches: levelRes.failed + dayRes.failed + flagRes.failed + (rainRes?.failed ?? 0) + lastDaysRes.failed,
+    failedBatches: levelRes.failed + dayRes.failed + flagRes.failed + (rainRes?.failed ?? 0) + lastDaysRes.failed + catchUpRes.reduce((n, r) => n + r.failed, 0),
     rain: rainDue.length ? [...fetched.rain.values()].filter(Boolean).length : null,
   };
 }

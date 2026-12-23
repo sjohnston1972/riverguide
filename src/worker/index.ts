@@ -1,6 +1,7 @@
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { OutlookAccuracy, PublicConfig } from '../shared/types.ts';
+import { UPDATES_STOPPED_AFTER_MIN } from '../shared/status.ts';
 import { UpstreamError } from '../shared/upstream.ts';
 import { getForecastAccuracy, gaugeAccuracy } from './accuracy.ts';
 import { getGauge, getSection, listSections, weatherPoint } from './data.ts';
@@ -72,16 +73,13 @@ app.onError((err, c) => {
   return c.json({ error: 'Internal error' }, 500);
 });
 
-/** SEPA itself usually lags 15–45 minutes. */
-const HEALTH_MAX_AGE_MIN = 90;
-
 // For an uptime monitor: 503 when the 15-minute poll has stopped bringing in new readings.
 app.get('/api/health', async (c) => {
   const now = Math.floor(Date.now() / 1000);
   const r = await c.env.DB.prepare(`
     SELECT max(reading) AS latest, sum(reading BETWEEN ? AND ?) AS fresh, count(*) AS gauges
     FROM (SELECT unixepoch(level_at) AS reading FROM gauges)`)
-    .bind(now - HEALTH_MAX_AGE_MIN * 60, now)
+    .bind(now - UPDATES_STOPPED_AFTER_MIN * 60, now)
     .first<{ latest: number | null; fresh: number | null; gauges: number }>();
   const age = r?.latest != null ? Math.round((now - r.latest) / 60) : null;
   const ok = Boolean(r?.gauges && (r.fresh ?? 0) * 2 >= r.gauges);

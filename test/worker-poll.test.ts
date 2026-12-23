@@ -214,3 +214,39 @@ it('keeps stored typical levels when metadata omits them and skips identical upd
     vi.unstubAllGlobals();
   }
 });
+
+it('after an outage asks SEPA for everything since each gauge last read, so the hourly levels have no gap', async () => {
+  const fake = await sqliteD1();
+  const hourOf = (iso: string) => Date.parse(iso) / 3_600_000;
+  const insert = fake.sql.prepare('INSERT INTO gauges (station_no, name, lat, lon, ts_id, level, level_at, level_hour_ago, recent) VALUES (?, ?, 57, -5, ?, 0.4, ?, 0.3, ?)');
+  const add = (no: string, at: string) => insert.run(no, no, `t${no}`, at, JSON.stringify([[Math.floor(hourOf(at)), 0.4]]));
+  add('1', '2026-10-08T07:00:00.000Z'); // stopped with the outage
+  add('2', '2026-10-08T07:45:00.000Z'); // the same outage, a little later
+  add('3', '2026-10-08T11:30:00.000Z'); // up to date
+  add('4', '2026-10-01T09:00:00.000Z'); // dead for a week: nothing worth catching up
+  const fetcher = vi.fn(async (input: string) => {
+    const q = new URL(input).searchParams;
+    const from = q.get('from');
+    if (!from) return Response.json([]);
+    // Gauge 1 is back, with a reading every quarter of an hour; gauge 2 still has only its old one.
+    const data = [];
+    for (let t = Date.parse(from); t <= now.getTime(); t += 900_000) data.push([new Date(t).toISOString(), 0.5]);
+    return Response.json([{ ts_id: 't1', data }, { ts_id: 't2', data: [['2026-10-08T06:45:00.000Z', 0.3], ['2026-10-08T07:45:00.000Z', 0.4]] }]);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    await pollReadings(fake as unknown as D1Database, now);
+    const calls = fetcher.mock.calls.map(([url]) => new URL(url).searchParams);
+    // One request for the gauges that stopped in the same hour, from an hour before the first of them stopped.
+    expect(calls.filter((q) => q.has('from')).map((q) => [q.get('ts_id'), q.get('from'), q.get('to')])).toEqual([
+      ['t1,t2', '2026-10-08T06:00:00.000Z', now.toISOString()],
+    ]);
+    expect(calls.filter((q) => q.get('period') === 'PT2H').map((q) => q.get('ts_id'))).toEqual(['t3,t4']);
+    const [one, two] = fake.sql.prepare('SELECT level, level_at, level_hour_ago, recent FROM gauges ORDER BY station_no').all();
+    expect(one).toMatchObject({ level: 0.5, level_at: now.toISOString(), level_hour_ago: 0.5 });
+    expect(JSON.parse(one.recent as string).map(([h]: [number, number]) => h - hourOf('2026-10-08T00:00:00Z'))).toEqual([6, 7, 8, 9, 10, 11, 12]);
+    expect(two).toMatchObject({ level: 0.4, level_at: '2026-10-08T07:45:00.000Z', level_hour_ago: 0.3 });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

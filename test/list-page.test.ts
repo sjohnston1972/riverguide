@@ -84,6 +84,28 @@ describe('river list', () => {
     expect(host.querySelector<HTMLElement>('.headline-sub')!.hidden).toBe(true);
   });
 
+  it("says when SEPA's gauges have stopped updating, and from when the levels are", async () => {
+    const at = (min: number, slug: string) => summary({ slug, name: slug, level_at: ago(min * MIN) });
+    await mount([at(95, 'a'), at(110, 'b'), at(100, 'c'), summary({ slug: 'none', name: 'No gauge', station_no: null, level: null, level_at: null })]);
+    const sub = host.querySelector<HTMLElement>('.headline-sub')!;
+    expect(sub.hidden).toBe(false);
+    expect(sub.textContent).toMatch(/^SEPA's gauges aren't updating just now; showing levels from 10:25\.$/);
+    // Back again at the next refresh.
+    m.sections.mockResolvedValue([at(-5, 'a'), at(-5, 'b'), at(-5, 'c')]);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(sub.hidden).toBe(true);
+  });
+
+  it("doesn't blame SEPA when only a few gauges are behind", async () => {
+    await mount([summary({ level_at: ago(300 * MIN) }), summary({ slug: 'b' }), summary({ slug: 'c' })]);
+    expect(host.querySelector<HTMLElement>('.headline-sub')!.hidden).toBe(true);
+  });
+
+  it('dates the levels from the gauges that stopped when a few still get through', async () => {
+    await mount([summary({ level_at: ago(5 * MIN) }), summary({ slug: 'b', level_at: ago(120 * MIN) }), summary({ slug: 'c', level_at: ago(120 * MIN) })]);
+    expect(host.querySelector('.headline-sub')!.textContent).toMatch(/^SEPA's gauges aren't updating just now; showing levels from 10:00\.$/);
+  });
+
   it('filters to Running tomorrow from its chip, keeps it in the URL and says so when nothing matches (#84)', async () => {
     const runnable = { status: 'low', status_tomorrow: 'runnable', tomorrow: { level: 0.8, lo: 0.6, hi: 1 } } as const;
     await mount([summary(), summary({ slug: 'sure', name: 'Sure', ...runnable }), summary({ slug: 'maybe', name: 'Maybe', ...runnable, status_tomorrow_range: { lo: 'low', hi: 'runnable' } })]);

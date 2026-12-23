@@ -27,7 +27,7 @@ Browser (Vite, vanilla TS, Leaflet, uPlot; service worker for offline)
    ▼
 Cloudflare Worker (Hono) ── D1 "riverguide"
    │   ├─ /river/:slug     the app shell with that river's link preview (title, description, Open Graph)
-   │   ├─ Cron */15        one bulk SEPA KiWIS pass: levels, SEPA trends, hourly rain → outlooks; purges its data centre's list cache
+   │   ├─ Cron */15        one bulk SEPA KiWIS pass: levels (after an outage, everything since the last reading), SEPA trends, hourly rain → outlooks; purges its data centre's list cache
    │   ├─ Cron 03:07       gauge metadata and typical ranges, dam release schedule, prune chat usage
    │   ├─ Cron 07:22 UK    outlook learning: snapshot, check against SEPA daily peaks, re-learn corrections
    │   ├─ SEPA level history (edge-cached), Open-Meteo weather and rain (edge-cached)
@@ -82,7 +82,7 @@ Types are in `src/shared/types.ts`.
 
 ## How a status is decided
 
-Each section links to as many as 3 gauges. A link has a relation (on-section / upstream / downstream / proxy), optional thresholds (`min_level` = lowest runnable, `max_level` = too high), a basis and a confidence. The headline link is chosen by basis first (manual, community, paddler, estimate), then confidence, then how close the gauge is. Readings older than 3 hours count as *unknown*. Logic: `src/shared/status.ts`.
+Each section links to as many as 3 gauges. A link has a relation (on-section / upstream / downstream / proxy), optional thresholds (`min_level` = lowest runnable, `max_level` = too high), a basis and a confidence. The headline link is chosen by basis first (manual, community, paddler, estimate), then confidence, then how close the gauge is. Readings older than 3 hours count as *unknown*. When most gauges are more than 90 minutes behind, the list and map say that SEPA's gauges aren't updating. Logic: `src/shared/status.ts`, `src/client/freshness.ts`.
 
 Where a gauge has paddler steps (scrape, low, medium, high, very high, huge), **very high and huge always count as too high**, whatever the band's basis, so every high river looks the same on the list and map. Where's the Water itself only calls huge too high.
 

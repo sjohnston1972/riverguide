@@ -2,6 +2,11 @@ import type { Confidence, PaddlerLevels, PaddlerStep, Relation, SectionStatus, S
 
 /** A reading older than this is treated as unknown rather than current. */
 export const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
+/**
+ * Readings normally arrive 15-45 minutes late. When most gauges are further behind than this, updates
+ * have stopped (almost always a fault at SEPA): the health check fails and the river list says so.
+ */
+export const UPDATES_STOPPED_AFTER_MIN = 90;
 /** Change over an hour (metres) below which a gauge counts as steady. */
 const TREND_THRESHOLD_M = 0.01;
 

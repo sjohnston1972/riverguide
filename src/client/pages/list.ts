@@ -18,7 +18,7 @@ import {
   type StatusFilter,
 } from '../filters.ts';
 import { FAVOURITES_EVENT, favButton, favourites, setFavouriteName, syncFavouriteButton } from '../favourites.ts';
-import { summaryNow } from '../freshness.ts';
+import { summaryNow, updatesStoppedAt } from '../freshness.ts';
 import { ICONS } from '../icons.ts';
 import { clockDate, gradeLabel, STEP_LABEL } from '../labels.ts';
 import type { AppCtx, Page } from '../main.ts';
@@ -52,7 +52,7 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
 
   // ---- Controls ----
   // The page heading is for screen readers; the list speaks for itself. The line under it only
-  // appears when the levels couldn't be refreshed.
+  // appears when the levels couldn't be refreshed or SEPA's gauges have stopped updating.
   const headline = h('h1', { class: 'visually-hidden' }, 'Scottish river levels');
   const sub = h('p', { class: 'headline-sub headline-sub-warn', hidden: true });
 
@@ -274,8 +274,10 @@ export function mountList(container: HTMLElement, route: Route, ctx: AppCtx): Pa
     // How old the levels are, from the newest reading (not the poll schedule). A saved copy's readings may all be old.
     const newest = sections.reduce<string | null>((m, s) => (s.level_at && (!m || s.level_at > m) ? s.level_at : m), null);
     const noSignal = sectionsOffline();
-    sub.hidden = !(refreshFailed || noSignal);
-    sub.textContent = `${noSignal ? 'No connection' : "Couldn't refresh the levels"}${newest ? `; showing levels from ${clockDate(newest)}` : ''}.`;
+    const stoppedAt = noSignal || refreshFailed ? null : updatesStoppedAt(sections);
+    const from = stoppedAt ?? newest;
+    sub.hidden = !(refreshFailed || noSignal || stoppedAt);
+    sub.textContent = `${noSignal ? 'No connection' : stoppedAt ? "SEPA's gauges aren't updating just now" : "Couldn't refresh the levels"}${from ? `; showing levels from ${clockDate(from)}` : ''}.`;
     resultCount.textContent = shown.length === sections.length ? `${shown.length} sections` : `Showing ${shown.length} of ${sections.length} sections`;
 
     if (view === 'list') renderList(shown);
